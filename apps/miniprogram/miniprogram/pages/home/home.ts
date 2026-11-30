@@ -483,18 +483,26 @@ Page({
   _readStartupPreview(): StartupPreview | null {
     const snapshot = readStartupPreview();
     if (!snapshot) return null;
-    const matches = snapshot.scopeKey === this._startupScopeKey(snapshot.family, snapshot.userId);
-    return matches ? snapshot : { ...snapshot, sections: [] };
+    try {
+      const matches = snapshot.scopeKey === this._startupScopeKey(snapshot.family, snapshot.userId);
+      return matches ? snapshot : { ...snapshot, sections: [] };
+    } catch {
+      return null;
+    }
   },
 
   _saveStartupPreview(userId: string, familyId: string, scopeKey: string): void {
     const family = currentFamilyStore.value;
     if (!family || family.id !== familyId || userStore.value?.id !== userId ||
         this.data.currentFamily?.id !== familyId || this._startupScopeKey(family, userId) !== scopeKey) return;
-    rememberStartupFamily(userId, family, familiesStore.value.length);
+    // A failed section must not keep an older preview visible on the next cold start.
     if (this.data.eventsError || this.data.tasksError || this.data.daysError ||
-        Object.values(this.data.lifeErrors).some(Boolean) ||
-        !this._eventsFetched || !this._tasksFetched || !this._daysFetched ||
+        Object.values(this.data.lifeErrors).some(Boolean)) {
+      clearStartupPreview();
+      return;
+    }
+    rememberStartupFamily(userId, family, familiesStore.value.length);
+    if (!this._eventsFetched || !this._tasksFetched || !this._daysFetched ||
         !Object.values(this._lifeFetched).every(Boolean)) return;
     const rows = (items: {title: string; detail: string}[]) =>
       items.map((item, i) => ({ key: String(i), title: item.title, detail: item.detail }));
@@ -504,7 +512,7 @@ Page({
       }))) },
       { key: 'events', title: '今天安排', rows: rows(this.data.todayEvents.map(item => ({ title: item.summary, detail: item.timeText }))) },
       { key: 'tasks', title: '待办提醒', rows: rows(this.data.pendingTasks.map(item => ({ title: item.name, detail: item.dueText }))) },
-      { key: 'life', title: '生活进行时', rows: rows(this.data.lifeRecords.habits.map(item => ({ title: item.name, detail: item.checkedInToday ? '今日已打卡' : '习惯' }))) },
+      { key: 'life', title: '生活进行时', rows: rows(this.data.lifeRecords.habits.map(item => ({ title: item.name || '未命名习惯', detail: item.checkedInToday ? '今日已打卡' : '习惯' }))) },
     ];
     saveStartupSections(userId, familyId, scopeKey, sections.filter(section => section.key !== 'attention' || section.rows.length > 0));
   },
