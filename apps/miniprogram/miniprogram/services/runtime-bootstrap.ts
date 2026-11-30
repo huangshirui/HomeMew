@@ -14,6 +14,7 @@
  */
 
 import { ensureAccessToken } from './auth';
+import { rememberStartupFamily, clearStartupPreview } from './startup-preview';
 import {
   currentFamilyStore,
   userStore,
@@ -38,7 +39,9 @@ export async function ensureRuntimeReady(options: { force?: boolean } = {}): Pro
   if (readyPromise) return readyPromise;
 
   readyPromise = (async () => {
+    const started = Date.now();
     await ensureAccessToken();
+    const tokenReady = Date.now();
 
     const [user, families] = await Promise.all([
       loadCurrentUser(),
@@ -57,13 +60,17 @@ export async function ensureRuntimeReady(options: { force?: boolean } = {}): Pro
       throw runtimeError('RUNTIME_CONTEXT_INVALID', '当前家庭上下文初始化失败');
     }
 
+    rememberStartupFamily(user.id, currentFamilyStore.value, families.length);
     runtimeReady = true;
+    console.info('[HomeMew Startup]', { tokenMs: tokenReady - started, contextMs: Date.now() - tokenReady, totalMs: Date.now() - started });
   })();
 
   try {
     await readyPromise;
   } catch (error) {
     runtimeReady = false;
+    const code = (error as { code?: string } | null)?.code || '';
+    if (['USER_DISABLED','UNAUTHORIZED','FORBIDDEN','HTTP_401','HTTP_403','SPACE_ACCESS_DENIED','RESOURCE_NOT_FOUND','USER_NOT_FOUND'].includes(code)) clearStartupPreview();
     throw error;
   } finally {
     readyPromise = null;

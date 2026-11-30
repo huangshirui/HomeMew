@@ -32,6 +32,8 @@ export async function callLogin(): Promise<LoginResponse> {
 }
 
 function persistLogin(result: LoginResponse): LoginResponse {
+  // A new bearer must not inherit the previous session's pre-verification preview.
+  try { wx.removeStorageSync(STORAGE_KEYS.startupPreview); } catch { /* optional cache */ }
   wx.setStorageSync(STORAGE_KEYS.accessToken, result.accessToken);
   wx.setStorageSync(STORAGE_KEYS.tokenExpiresAt, result.expiresAt);
   return result;
@@ -83,7 +85,7 @@ export async function loginAndSaveToken(): Promise<{ isNewUser: boolean }> {
 
 export function clearAuth(): void {
   for (const key of [
-    STORAGE_KEYS.accessToken, STORAGE_KEYS.tokenExpiresAt, STORAGE_KEYS.currentFamilyId, STORAGE_KEYS.homeCache,
+    STORAGE_KEYS.accessToken, STORAGE_KEYS.tokenExpiresAt, STORAGE_KEYS.currentFamilyId, STORAGE_KEYS.homeCache, STORAGE_KEYS.startupPreview,
     'coreApiUrl', 'identityApiUrl', 'loginBackendUrl',
   ]) wx.removeStorageSync(key);
 }

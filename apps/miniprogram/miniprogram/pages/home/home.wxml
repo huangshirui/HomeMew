@@ -3,10 +3,32 @@
 <view class="container home-root" capture-bind:touchstart="onPollActivity" capture-bind:tap="onPollActivity">
 
   <!-- 骨架屏：首屏数据就绪前覆盖展示，避免白屏 -->
-  <template is="skeleton" wx:if="{{loading}}" />
+  <template is="skeleton" wx:if="{{loading && !startupPreview}}" />
+
+  <!-- 展示快照与真实页面严格隔离：没有业务事件绑定、写入按钮或详情入口。 -->
+  <block wx:if="{{startupPreview}}">
+    <nav-bar>
+      <view slot="left" class="home-nav-left">
+        <family-avatar src="{{startupPreview.family.avatarUrl}}" size="{{64}}" alt="{{startupPreview.family.name}}" />
+        <text class="home-nav-title">{{startupPreview.family.name}}</text>
+      </view>
+    </nav-bar>
+    <scroll-view class="home-scroll" scroll-y enable-flex>
+      <view class="startup-sync">正在同步 · 暂时只读</view>
+      <view wx:for="{{startupPreview.sections}}" wx:key="key" class="card section">
+        <view class="section-header"><text class="section-title">{{item.title}}</text></view>
+        <view wx:for="{{item.rows}}" wx:for-item="row" wx:key="key" class="startup-preview-row">
+          <text class="startup-preview-title">{{row.title}}</text>
+          <text class="startup-preview-detail">{{row.detail}}</text>
+        </view>
+        <view wx:if="{{!item.rows.length}}" class="empty-hint"><text class="empty-text">上次同步时暂无内容</text></view>
+      </view>
+      <view wx:if="{{!startupPreview.sections.length}}" class="card section"><text class="empty-text">正在更新家庭内容…</text></view>
+    </scroll-view>
+  </block>
 
   <!-- 有家庭时 -->
-  <block wx:if="{{currentFamily && loaded}}">
+  <block wx:elif="{{currentFamily && loaded}}">
 
     <!-- 自定义导航栏：家庭圆形徽章 + 家庭名称（统一 nav-bar 组件） -->
     <nav-bar>
