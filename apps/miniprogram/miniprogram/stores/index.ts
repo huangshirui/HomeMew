@@ -14,6 +14,7 @@
 import { UserProfile, FamilyListItem } from '../types/index';
 import { STORAGE_KEYS } from '../services/config';
 import { clearAuth } from '../services/auth';
+import { clearStartupPreview, invalidateStartupPreviewForUser, invalidateStartupPreviewForFamilies } from '../services/startup-preview';
 import { resolveCurrentFamily } from './family-state';
 
 /** 状态变化监听器类型 */
@@ -70,6 +71,7 @@ export async function loadCurrentUser(): Promise<UserProfile> {
   const request = (async () => {
     const { getCurrentUser } = require('../services/users');
     const user = await getCurrentUser();
+    invalidateStartupPreviewForUser(user.id, user.status);
     userStore.value = user;
     // 同步到 globalData
     const app = getApp<IAppOption>();
@@ -129,6 +131,7 @@ export async function loadFamilies(options: LoadFamiliesOptions = {}): Promise<F
   const request = (async () => {
     const { listMyFamilies } = require('../services/families');
     const families = await listMyFamilies();
+    if (Array.isArray(families)) invalidateStartupPreviewForFamilies(families);
     familiesStore.value = families;
     familiesLoadedAt = Date.now();
     // 同步到 globalData
@@ -149,6 +152,8 @@ export async function loadFamilies(options: LoadFamiliesOptions = {}): Promise<F
 
 /** 设置当前家庭 */
 export function setCurrentFamily(family: FamilyListItem | null): void {
+  const savedFamilyId = wx.getStorageSync(STORAGE_KEYS.currentFamilyId);
+  if (!family || (savedFamilyId && savedFamilyId !== family.id)) clearStartupPreview();
   // restoreCurrentFamily() 在 Launch -> Home 紧接着会拿到同一个对象；
   // 相同引用不再次通知订阅者，避免首页订阅回调把 Events/Tasks/Days 再请求一遍。
   if (currentFamilyStore.value !== family) {

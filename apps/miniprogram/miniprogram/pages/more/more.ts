@@ -1,10 +1,11 @@
 import { currentFamilyStore,familiesStore,loadFamilies,refreshFamilyState } from '../../stores/index';
 import { ensureRuntimeReady } from '../../services/runtime-bootstrap';
+import { readStartupPreview, subscribeStartupPreviewInvalidation } from '../../services/startup-preview';
 
 Page({
   data:{
     familyName:'家庭信息',familyAvatar:null as string|null,familyCount:0,
-    loadError:false,contextReady:false,
+    loadError:false,contextReady:false,startupPreview:false,
     groups:[
       {key:'plans',title:'计划与成长',items:[
         {key:'activity',title:'活动',icon:'🗓️',path:'/pages/domains/list?kind=activities'},
@@ -29,21 +30,28 @@ Page({
   },
   onShow():void{
     this.getTabBar()?.setData({selected:3});
-    this.showStores();
+    const cached = !this.data.contextReady && !currentFamilyStore.value ? readStartupPreview() : null;
+    if (cached) this.setData({startupPreview:true,familyName:cached.family.name,familyAvatar:cached.family.avatarUrl,familyCount:cached.familyCount});
+    else this.showStores();
     void this.loadData();
   },
   async loadData():Promise<void>{
     this.setData({loadError:false});
+    const unsubscribe = this.data.startupPreview ? subscribeStartupPreviewInvalidation(() => {
+      this.setData({startupPreview:false,familyName:'家庭信息暂不可用',familyAvatar:null,familyCount:0});
+    }) : undefined;
     try{
       await ensureRuntimeReady();
       const families=await loadFamilies();
       refreshFamilyState(families);
-      this.setData({contextReady:true});
+      this.setData({contextReady:true,startupPreview:false});
       this.showStores();
     }catch{
-      this.setData({loadError:true});
-      this.showStores();
-    }
+      const wasPreview = this.data.startupPreview;
+      this.setData({loadError:true,startupPreview:false});
+      if(wasPreview) this.setData({familyName:'家庭信息暂不可用',familyAvatar:null,familyCount:0});
+      else this.showStores();
+    }finally{unsubscribe?.();}
   },
   showStores():void{
     const family=currentFamilyStore.value;
@@ -51,6 +59,7 @@ Page({
       familyCount:familiesStore.value.length});
   },
   onNav(e:WechatMiniprogram.TouchEvent):void{
+    if(this.data.startupPreview && e.currentTarget.dataset.key!=='about') return;
     if(e.currentTarget.dataset.key==='family'){
       wx.navigateTo({url:'/pages/family/detail'});
       return;

@@ -25,6 +25,7 @@ import {
   refreshFamilyState,
 } from '../../stores/index';
 import { ensureRuntimeReady } from '../../services/runtime-bootstrap';
+import { readStartupPreview, rememberStartupFamily, saveStartupSections, clearStartupPreview, clearStartupSections, selectStartupSections, subscribeStartupPreviewInvalidation, type StartupPreview, type PreviewSection } from '../../services/startup-preview';
 import {
   showSuccess,
   showError,
@@ -160,6 +161,7 @@ Page({
   data: {
     /** 首屏骨架屏开关：初始为 true，数据就绪后关闭，由真实内容替换 */
     loading: true,
+    startupPreview: null as StartupPreview | null,
 
     currentFamily: null as FamilyView | null,
     loaded: false,
@@ -367,10 +369,12 @@ Page({
     if (!familyId || familyId !== this.data.currentFamily?.id) return;
     if (Date.now() - this._lastFetchAt < POLL_INTERVAL_MS) return;
     this._markFetched();
-    this.loadTodayEvents(familyId);
-    this.loadTasks(familyId);
-    this.loadAttentionDays(familyId);
-    void this.loadLife(familyId);
+    const userId = userStore.value?.id || '';
+    const family = currentFamilyStore.value;
+    if (!family || !userId) return;
+    const scopeKey = this._startupScopeKey(family, userId);
+    void Promise.all([this.loadTodayEvents(familyId), this.loadTasks(familyId), this.loadAttentionDays(familyId), this.loadLife(familyId)])
+      .then(() => this._saveStartupPreview(userId, familyId, scopeKey));
   },
 
   /** 记录一次后台拉取时间，供轮询节流使用 */
@@ -469,6 +473,53 @@ Page({
 
   onRetryContext(): void { void this.loadData(true); },
 
+  _startupScopeKey(family: {id: string; timezone: string}, userId: string): string {
+    const viewing = getViewingTimeZone(family.timezone);
+    const instant = new Date().toISOString();
+    return JSON.stringify([loadHomeScope(family.id, userId), viewing, family.timezone,
+      formatInstantInTimeZone(instant, viewing).date, formatInstantInTimeZone(instant, family.timezone).date]);
+  },
+
+  _readStartupPreview(): StartupPreview | null {
+    const snapshot = readStartupPreview();
+    if (!snapshot) return null;
+    try {
+      return { ...snapshot, sections: selectStartupSections(snapshot, this._startupScopeKey(snapshot.family, snapshot.userId)) };
+    } catch {
+      return null;
+    }
+  },
+
+  _saveStartupPreview(userId: string, familyId: string, scopeKey: string): void {
+    const family = currentFamilyStore.value;
+    if (!family || family.id !== familyId || userStore.value?.id !== userId ||
+        this.data.currentFamily?.id !== familyId || this._startupScopeKey(family, userId) !== scopeKey) return;
+    // A failed section must not keep an older preview visible on the next cold start.
+    if (this.data.eventsError || this.data.tasksError || this.data.daysError ||
+        Object.values(this.data.lifeErrors).some(Boolean)) {
+      clearStartupSections();
+      return;
+    }
+    rememberStartupFamily(userId, family, familiesStore.value.length);
+    if (!this._eventsFetched || !this._tasksFetched || !this._daysFetched ||
+        !Object.values(this._lifeFetched).every(Boolean)) return;
+    const rows = (items: {title: string; detail: string}[]) =>
+      items.map((item, i) => ({ key: String(i), title: item.title, detail: item.detail }));
+    const sections: PreviewSection[] = [
+      { key: 'attention', title: '需要关注', rows: rows(this.data.attentionCards.map(item => ({
+        title: item.title, detail: item.dayNumber ? [item.dayNumber, item.dayUnit, item.daySubText].filter(Boolean).join(' ') : item.desc
+      }))) },
+      { key: 'events', title: '今天安排', rows: rows(this.data.todayEvents.map(item => ({ title: item.summary, detail: item.timeText }))) },
+      { key: 'tasks', title: '待办提醒', rows: rows(this.data.pendingTasks.map(item => ({ title: item.name, detail: item.dueDate || '' }))) },
+      { key: 'life', title: '生活进行时', rows: rows([
+        ...this.data.lifeRecords.habits.map(item => ({ title: item.name || '未命名习惯', detail: item.checkedInToday ? '今日已打卡' : '习惯' })),
+        ...this.data.lifeRecords.activities.map(item => ({ title: item.name || '未命名活动', detail: '活动' })),
+        ...this.data.lifeRecords.goals.map(item => ({ title: item.name || '未命名目标', detail: '目标' })),
+      ]) },
+    ];
+    saveStartupSections(userId, familyId, scopeKey, sections.filter(section => section.key !== 'attention' || section.rows.length > 0));
+  },
+
   async loadData(force = false): Promise<void> {
     if (this._contextPending) return;
     this._contextPending = true;
@@ -482,10 +533,19 @@ Page({
       this.setData({ currentFamily: null });
     }
     this._markFetched();
-    if (!hadView) this.setData({ loading: true, loaded: false, contextError: false, contextRequestId: '' });
+    const started = Date.now();
+    let unsubscribePreview: (() => void) | undefined;
+    if (!hadView) {
+      const preview = !previouslyLoaded && !force ? this._readStartupPreview() : null;
+      if (preview) unsubscribePreview = subscribeStartupPreviewInvalidation(() => {
+        if (epoch === this._contextEpoch) this.setData({ startupPreview: null });
+      });
+      this.setData({ loading: true, loaded: false, startupPreview: preview, contextError: false, contextRequestId: '' },
+        () => console.info('[HomeMew Startup] first presentation', { cacheHit: Boolean(preview), renderMs: Date.now() - started }));
+    }
     try {
-      // First entry shares the App's authoritative bootstrap; no extra family
-      // request or cache hydration before both identity and membership succeed.
+      // The optional local preview is presentation-only. Live stores and existing
+      // DTO hydration still wait for authoritative identity and membership.
       await ensureRuntimeReady({ force });
       if (epoch !== this._contextEpoch) return;
       const user = userStore.value;
@@ -497,21 +557,31 @@ Page({
       if (families.length && !current) throw Error('家庭上下文初始化失败');
       if (previousUser !== user.id || previousFamily?.id !== current?.id || !current) this._resetFamilyData();
       this._contextUserId = user.id;
-      this.setData({ currentFamily: current as FamilyView | null, loaded: true, loading: false,
+      const preview = this.data.startupPreview;
+      const keepPreview = current && preview?.userId === user.id && preview.family.id === current.id &&
+        preview.family.timezone === current.timezone;
+      this.setData({ currentFamily: current as FamilyView | null, loaded: true, loading: false, startupPreview: keepPreview ? preview : null,
         contextError: false, contextRequestId: '', homeScope: loadHomeScope(current?.id || '', user.id) },
         () => this.applyNavTitle(current as FamilyView | null));
       if (current) {
         this._hydrateHomeStartupCache(current.id);
-        this.loadTodayEvents(current.id);
-        this.loadTasks(current.id);
-        this.loadAttentionDays(current.id);
-        await this.loadLife(current.id);
+        const scopeKey = this._startupScopeKey(current, user.id);
+        const eventRefresh = this.loadTodayEvents(current.id);
+        const taskRefresh = this.loadTasks(current.id);
+        const dayRefresh = this.loadAttentionDays(current.id);
+        await Promise.all([eventRefresh, taskRefresh, dayRefresh, this.loadLife(current.id)]);
+        if (epoch === this._contextEpoch) {
+          this._saveStartupPreview(user.id, current.id, scopeKey);
+          this.setData({ startupPreview: null });
+        }
+        console.info('[HomeMew Startup] home ready', { totalMs: Date.now() - started });
       }
     } catch (cause) {
       if (epoch !== this._contextEpoch) return;
       const err = cause as { code?: string; requestId?: string } | null;
       const code = err?.code || '';
       const denied = ['USER_DISABLED','UNAUTHORIZED','FORBIDDEN','HTTP_401','HTTP_403','SPACE_ACCESS_DENIED','RESOURCE_NOT_FOUND'].includes(code);
+      if (denied) clearStartupPreview();
       const retain = hadView && !denied && previousUser === userStore.value?.id
         && previousFamily?.id === currentFamilyStore.value?.id;
       if (!retain) {
@@ -519,8 +589,9 @@ Page({
         this.setData({ currentFamily: null, loaded: false });
       }
       const requestId = typeof err?.requestId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(err.requestId) ? err.requestId : '';
-      this.setData({ loading: false, contextError: true, contextRequestId: requestId });
+      this.setData({ loading: false, startupPreview: null, contextError: true, contextRequestId: requestId });
     } finally {
+      unsubscribePreview?.();
       if (epoch === this._contextEpoch) this._contextPending = false;
     }
   },

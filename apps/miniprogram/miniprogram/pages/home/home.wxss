@@ -502,3 +502,10 @@
 .home-unavailable .btn-primary{width:320rpx;margin-top:12rpx}
 .home-unavailable-id{font-size:21rpx;color:#9299a3;word-break:break-all}
 .home-context-warning{background:#fff6e8;color:#925b14;border-radius:16rpx;padding:18rpx 20rpx;margin-bottom:20rpx;font-size:25rpx}
+
+/* Startup preview: same page spacing, no actionable affordances. */
+.startup-sync { color: var(--home-secondary); font-size: 22rpx; text-align: center; padding: 12rpx 0 20rpx; }
+.startup-preview-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 22rpx 0; border-bottom: 2rpx solid #f2f4f3; }
+.startup-preview-row:last-child { border-bottom: none; }
+.startup-preview-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--home-text); font-size: 28rpx; }
+.startup-preview-detail { flex-shrink: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--home-secondary); font-size: 24rpx; }

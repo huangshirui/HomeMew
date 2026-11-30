@@ -24,6 +24,7 @@ import { fetchEventsPage } from '../../services/events';
 import { listFamilyMembers } from '../../services/families';
 import { currentFamilyStore, userStore } from '../../stores/index';
 import { ensureRuntimeReady } from '../../services/runtime-bootstrap';
+import { readStartupPreview, readTabStartupPreview, saveTabStartupPreview, clearTabStartupPreview, clearStartupPreview, isStartupPreviewDenied, subscribeStartupPreviewInvalidation, type TabPreview } from '../../services/startup-preview';
 import { consumeDirty, markDirty, subscribe } from '../../stores/dirty';
 import {
   loadEventsScope,
@@ -125,6 +126,8 @@ type ScopeOption = {
 
 Page({
   data: {
+    tabStartupPreview: null as TabPreview | null,
+    tabStartupFamily: '',
     weekLabels: WEEK_LABELS,
 
     // 页面骨架状态
@@ -167,6 +170,8 @@ Page({
 
   /** 请求序号：用于丢弃过期（家庭切换 / 范围切换 / 重新锚定）返回结果 */
   _reqSeq: 0,
+  _startupPending: false,
+  _startupGeneration: 0,
   /** 缓存 onLoad 入参，供初始化失败后重试复用 */
   _initOptions: null as { date?: string; familyId?: string; attendee?: string } | null,
   /** 去重后的全部已加载事件：id -> Event */
@@ -213,44 +218,77 @@ Page({
   _viewingTimezone: 'Asia/Shanghai',
 
   async onLoad(options: { date?: string; familyId?: string; attendee?: string }): Promise<void> {
+    if (this._startupPending) return;
     this._initOptions = options;
+    this._startupPending = true;
+    const generation = ++this._startupGeneration;
+    let unsubscribe: (() => void) | undefined;
     try {
-      await ensureRuntimeReady();
-    } catch (error) {
-      console.error('[Events] Runtime bootstrap failed:', error);
-      this.setData({ loaded: true, noFamily: false, initError: true });
-      return;
+      try {
+        const cached = readStartupPreview();
+        if (cached && (!options?.familyId || options.familyId === cached.family.id) && !options?.date && !options?.attendee) {
+          const scope = loadEventsScope(cached.family.id, cached.userId);
+          const timezone = getViewingTimeZone(cached.family.timezone);
+          const preview = readTabStartupPreview('events', scope, timezone);
+          if (preview) {
+            this.setData({ tabStartupPreview: preview, tabStartupFamily: cached.family.name });
+            unsubscribe = subscribeStartupPreviewInvalidation(() => {
+              if (generation === this._startupGeneration) this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
+            });
+          }
+        }
+      } catch { /* optional local preview */ }
+      try {
+        await ensureRuntimeReady();
+        if (generation !== this._startupGeneration) return;
+      } catch (error) {
+        if (generation !== this._startupGeneration) return;
+        console.error('[Events] Runtime bootstrap failed:', error);
+        this.setData({ loaded: true, noFamily: false, initError: true });
+        return;
+      }
+      this.setData({ initError: false });
+      const familyId = currentFamilyStore.value?.id || options.familyId || '';
+      if (!familyId) {
+        this.setData({ loaded: true, noFamily: true });
+        return;
+      }
+      // 查看时区必须先解析：todayYmd() 依赖它
+      this._resolveViewingTimezone();
+      const anchor = options?.date && /^\d{4}-\d{2}-\d{2}$/.test(options.date)
+        ? options.date
+        : todayYmd();
+      const uid = userStore.value?.id || '';
+      // 带 attendee=me 参数进入时仅本次生效，不覆盖持久化选择
+      const scope: EventsScope = options?.attendee === 'me'
+        ? 'me'
+        : loadEventsScope(familyId, uid);
+      this.setData({
+        familyId,
+        noFamily: false,
+        scope,
+        scopeLabel: this.labelForScope(scope),
+      });
+      const preview = this.data.tabStartupPreview;
+      if (preview && (preview.scope !== scope || preview.timezone !== getViewingTimeZone(currentFamilyStore.value?.timezone))) {
+        this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
+      }
+      void this.loadMembers();
+      await this.initialLoad(anchor);
+    } finally {
+      unsubscribe?.();
+      if (generation === this._startupGeneration) {
+        this._startupPending = false;
+        this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
+      }
     }
-    this.setData({ initError: false });
-    const familyId = currentFamilyStore.value?.id || options.familyId || '';
-    if (!familyId) {
-      this.setData({ loaded: true, noFamily: true });
-      return;
-    }
-    // 查看时区必须先解析：todayYmd() 依赖它
-    this._resolveViewingTimezone();
-    const anchor = options?.date && /^\d{4}-\d{2}-\d{2}$/.test(options.date)
-      ? options.date
-      : todayYmd();
-    const uid = userStore.value?.id || '';
-    // 带 attendee=me 参数进入时仅本次生效，不覆盖持久化选择
-    const scope: EventsScope = options?.attendee === 'me'
-      ? 'me'
-      : loadEventsScope(familyId, uid);
-    this.setData({
-      familyId,
-      noFamily: false,
-      scope,
-      scopeLabel: this.labelForScope(scope),
-    });
-    this.loadMembers();
-    this.initialLoad(anchor);
   },
 
   onShow(): void {
     this.getTabBar()?.setData({ selected: 1 });
     this._subscribeDirty();
     this._startPoll();
+    if (this._startupPending) { this._startTick(); return; }
     const familyId = currentFamilyStore.value?.id || '';
     // The failed initialization is not a successful empty household.
     if (this.data.initError) return;
@@ -283,6 +321,9 @@ Page({
   },
 
   onUnload(): void {
+    this._startupGeneration++;
+    this._reqSeq++;
+    this._startupPending = false;
     this._unsubscribeDirty();
     this._stopTick();
     this._stopPoll();
@@ -313,7 +354,7 @@ Page({
   },
 
   _poll(): void {
-    if (!this.data.loaded || this.data.noFamily) return;
+    if (this._startupPending || !this.data.loaded || this.data.noFamily) return;
     const familyId = currentFamilyStore.value?.id || '';
     if (!familyId || familyId !== this.data.familyId) return;
     // 正在扩展窗口：本轮跳过，等扩展完成后的下一轮再刷新
@@ -475,6 +516,7 @@ Page({
   },
 
   onOpenScope(): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     if (this.data.scopeOptions.length === 0) {
       this.buildScopeOptions();
     }
@@ -578,13 +620,17 @@ Page({
       this._rangeStart = start;
       this._rangeEnd = end;
       await this._applySections({
-        loaded: true,
+        loaded: true, tabStartupPreview: null, tabStartupFamily: '',
         reachedEarliest: start <= this._minDate,
         reachedLatest: end >= this._maxDate,
       });
+      if (reqSeq !== this._reqSeq || familyId !== this.data.familyId) return;
+      this._saveTabStartupPreview(familyId);
       this.scrollToDate(anchor);
     } catch (error: unknown) {
       if (reqSeq !== this._reqSeq || familyId !== this.data.familyId) return;
+      if (isStartupPreviewDenied((error as {code?: string})?.code || '')) clearStartupPreview();
+      else clearTabStartupPreview('events');
       console.error('[Events] Initial load failed:', error);
       this.setData({ loaded: false, initError: true });
     }
@@ -683,11 +729,29 @@ Page({
       this.mergeEvents(events);
       this._dotCache = {};
       await this._applySections({});
+      if (reqSeq === this._reqSeq && familyId === this.data.familyId) this._saveTabStartupPreview(familyId);
     } catch (error: unknown) {
       if (reqSeq !== this._reqSeq || familyId !== this.data.familyId) return;
       const err = error as { code?: string; message?: string };
+      if (isStartupPreviewDenied(err?.code || '')) clearStartupPreview();
       showError(getErrorMessage(err.code, err.message));
     }
+  },
+
+  _saveTabStartupPreview(familyId: string): void {
+    const uid = userStore.value?.id;
+    if (!uid || currentFamilyStore.value?.id !== familyId || this.data.familyId !== familyId ||
+        this.data.scope !== loadEventsScope(familyId, uid)) return;
+    const today = todayYmd();
+    const from = addDaysToDateOnly(today, -INIT_BACK_DAYS);
+    const until = addDaysToDateOnly(today, INIT_FWD_DAYS);
+    // Only cache a fully covered initial calendar window, not a distant deep-link query.
+    if (this._rangeStart > from || this._rangeEnd < until) return;
+    const sections = this.data.sections.filter(section => section.date >= from && section.date < until && section.items.length)
+      .map(section => ({ key: section.date, title: section.date, rows: section.items.map((item, i) => ({
+        key: String(i), title: item.summary, detail: item.isAllDay ? '全天' : item.timeText,
+      })) }));
+    saveTabStartupPreview('events', uid, familyId, this.data.scope, this._viewingTimezone, sections);
   },
 
   onTapLoadOlder(): void {
@@ -915,6 +979,7 @@ Page({
 
   /** 回到今天：范围内直接定位，范围外重新锚定加载 */
   onToday(): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     const today = todayYmd();
     this.setData({ calendarExpanded: false });
     if (this.data.loaded && today >= this._rangeStart && today < this._rangeEnd) {
@@ -927,6 +992,7 @@ Page({
   /* ---------------- 折叠月历 ---------------- */
 
   onToggleCalendar(): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     if (this.data.calendarExpanded) {
       this.setData({ calendarExpanded: false });
       return;
@@ -959,6 +1025,7 @@ Page({
 
   /** 折叠态周条点选：定位列表但保持折叠 */
   onWeekDayTap(e: WechatMiniprogram.TouchEvent): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     const date = e.currentTarget.dataset.date as string;
     if (!date) return;
     if (date < this._minDate || date >= this._maxDate) {
@@ -1071,6 +1138,7 @@ Page({
   },
 
   onCalDayTap(e: WechatMiniprogram.TouchEvent): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     const date = e.currentTarget.dataset.date as string;
     if (!date) return;
     if (date < this._minDate || date >= this._maxDate) {
@@ -1107,20 +1175,24 @@ Page({
   /* ---------------- 其它交互 ---------------- */
 
   onCreateFamily(): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     wx.navigateTo({ url: '/pages/family/create' });
   },
 
   onJoinFamily(): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     wx.navigateTo({ url: '/pages/family/join' });
   },
 
   onEventTap(e: WechatMiniprogram.TouchEvent): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     const id = e.currentTarget.dataset.id as string;
     if (!id) return;
     wx.navigateTo({ url: `/pages/events/detail?id=${id}&familyId=${this.data.familyId}` });
   },
 
   onCreate(): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     const date = this._visibleDate || todayYmd();
     wx.navigateTo({
       url: `/pages/events/edit?familyId=${this.data.familyId}&date=${date}`,

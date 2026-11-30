@@ -1,5 +1,6 @@
 <view class="container more-page">
   <nav-bar title="更多" />
+  <view wx:if="{{startupPreview}}" class="load-error" style="color:var(--home-secondary)">正在同步 · 暂时只读</view>
   <view wx:if="{{loadError}}" class="load-error" bindtap="loadData" aria-role="button">系统暂时不可用，点此重试</view>
   <view wx:for="{{groups}}" wx:for-item="group" wx:key="key" class="more-group {{group.key === 'plans' ? 'first-group' : ''}}">
     <view class="more-group-label">{{group.title}}</view>

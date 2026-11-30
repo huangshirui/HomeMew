@@ -14,10 +14,11 @@ function home(){
     ensureRuntimeReady:async()=>{calls++;if(failure)throw failure;user.value={id:'usr_me',status:'active'};},
     loadFamilies:async()=>{if(failure)throw failure;return families.value;},
     refreshFamilyState:(list:any[])=>{current.value=list[0]||null;return current.value;},
-    loadHomeScope:()=> 'me',wx:{navigateTo:()=>navs++,setNavigationBarTitle:()=>{}},
+    loadHomeScope:()=> 'me',clearStartupPreview:()=>{},wx:{navigateTo:()=>navs++,setNavigationBarTitle:()=>{}},
   });
   page.setData=(p:any,cb?:()=>void)=>{Object.assign(page.data,p);cb?.();};
   page._resetFamilyData=()=>{};page._hydrateHomeStartupCache=()=>{};
+  page._readStartupPreview=()=>null;page._startupScopeKey=()=> 'test';page._saveStartupPreview=()=>{};
   page.loadTodayEvents=()=>{requests++;};page.loadTasks=()=>{requests++;};page.loadAttentionDays=()=>{requests++;};page.loadLife=async()=>{requests++;};
   return {page,user,current,families,fail:(e:any)=>failure=e,counts:()=>({calls,requests,navs})};
 }

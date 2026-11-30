@@ -2,6 +2,7 @@
 
 import { LoginResponse } from '../types/index';
 import { getApplicationBaseUrl, isTokenValid, REQUEST_TIMEOUT, STORAGE_KEYS } from './config';
+import { clearStartupPreview, isStartupPreviewDenied } from './startup-preview';
 
 type LoginPayload = LoginResponse & { error?: { code?: string; message?: string } };
 
@@ -22,7 +23,9 @@ export async function callLogin(): Promise<LoginResponse> {
     success(response) {
       const result = response.data as LoginPayload;
       if (response.statusCode < 200 || response.statusCode >= 300 || result?.error) {
-        reject(new Error(`身份恢复失败: ${result?.error?.message || `身份服务请求失败 (${response.statusCode})`}`));
+        const code = result?.error?.code || `HTTP_${response.statusCode}`;
+        if (response.statusCode === 401 || response.statusCode === 403 || isStartupPreviewDenied(code)) clearStartupPreview();
+        reject(Object.assign(new Error(`身份恢复失败: ${result?.error?.message || `身份服务请求失败 (${response.statusCode})`}`), { code }));
       } else if (!result?.accessToken || !result.expiresAt) {
         reject(new Error('身份恢复失败: 未返回有效访问令牌'));
       } else resolve(result);
@@ -32,6 +35,9 @@ export async function callLogin(): Promise<LoginResponse> {
 }
 
 function persistLogin(result: LoginResponse): LoginResponse {
+  // Silent renewal alone does not invalidate a 48-hour read-only preview.
+  // New identity creation does; other identity changes are checked by /me.
+  if (result.isNewUser) clearStartupPreview();
   wx.setStorageSync(STORAGE_KEYS.accessToken, result.accessToken);
   wx.setStorageSync(STORAGE_KEYS.tokenExpiresAt, result.expiresAt);
   return result;
@@ -82,8 +88,9 @@ export async function loginAndSaveToken(): Promise<{ isNewUser: boolean }> {
 
 
 export function clearAuth(): void {
+  clearStartupPreview();
   for (const key of [
-    STORAGE_KEYS.accessToken, STORAGE_KEYS.tokenExpiresAt, STORAGE_KEYS.currentFamilyId, STORAGE_KEYS.homeCache,
+    STORAGE_KEYS.accessToken, STORAGE_KEYS.tokenExpiresAt, STORAGE_KEYS.currentFamilyId, STORAGE_KEYS.homeCache, STORAGE_KEYS.startupPreview,
     'coreApiUrl', 'identityApiUrl', 'loginBackendUrl',
   ]) wx.removeStorageSync(key);
 }

@@ -13,6 +13,7 @@ export const STORAGE_KEYS = {
   timeZoneMode: 'timeZoneMode',
   timeZoneCustom: 'timeZoneCustom',
   homeCache: 'homeCacheV1',
+  startupPreview: 'startupPreviewV1',
   homeScope: 'homeScope',
 } as const;
 
@@ -36,6 +37,7 @@ export function ensureProductionRuntimeStorage(): void {
       STORAGE_KEYS.tokenExpiresAt,
       STORAGE_KEYS.currentFamilyId,
       STORAGE_KEYS.homeCache,
+      STORAGE_KEYS.startupPreview,
       'coreApiUrl', 'identityApiUrl', 'loginBackendUrl',
     ]) wx.removeStorageSync(key);
   }
