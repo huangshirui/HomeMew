@@ -14,7 +14,7 @@
  */
 
 import { ensureAccessToken } from './auth';
-import { rememberStartupFamily, clearStartupPreview } from './startup-preview';
+import { rememberStartupFamily, clearStartupPreview, isStartupPreviewDenied } from './startup-preview';
 import {
   currentFamilyStore,
   userStore,
@@ -70,7 +70,7 @@ export async function ensureRuntimeReady(options: { force?: boolean } = {}): Pro
   } catch (error) {
     runtimeReady = false;
     const code = (error as { code?: string } | null)?.code || '';
-    if (['USER_DISABLED','UNAUTHORIZED','FORBIDDEN','HTTP_401','HTTP_403','SPACE_ACCESS_DENIED','RESOURCE_NOT_FOUND','USER_NOT_FOUND'].includes(code)) clearStartupPreview();
+    if (isStartupPreviewDenied(code)) clearStartupPreview();
     throw error;
   } finally {
     readyPromise = null;

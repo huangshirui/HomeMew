@@ -25,7 +25,7 @@ import {
   refreshFamilyState,
 } from '../../stores/index';
 import { ensureRuntimeReady } from '../../services/runtime-bootstrap';
-import { readStartupPreview, rememberStartupFamily, saveStartupSections, clearStartupPreview, type StartupPreview, type PreviewSection } from '../../services/startup-preview';
+import { readStartupPreview, rememberStartupFamily, saveStartupSections, clearStartupPreview, selectStartupSections, subscribeStartupPreviewInvalidation, type StartupPreview, type PreviewSection } from '../../services/startup-preview';
 import {
   showSuccess,
   showError,
@@ -484,8 +484,7 @@ Page({
     const snapshot = readStartupPreview();
     if (!snapshot) return null;
     try {
-      const matches = snapshot.scopeKey === this._startupScopeKey(snapshot.family, snapshot.userId);
-      return matches ? snapshot : { ...snapshot, sections: [] };
+      return { ...snapshot, sections: selectStartupSections(snapshot, this._startupScopeKey(snapshot.family, snapshot.userId)) };
     } catch {
       return null;
     }
@@ -511,7 +510,7 @@ Page({
         title: item.title, detail: item.dayNumber ? [item.dayNumber, item.dayUnit, item.daySubText].filter(Boolean).join(' ') : item.desc
       }))) },
       { key: 'events', title: '今天安排', rows: rows(this.data.todayEvents.map(item => ({ title: item.summary, detail: item.timeText }))) },
-      { key: 'tasks', title: '待办提醒', rows: rows(this.data.pendingTasks.map(item => ({ title: item.name, detail: item.dueText }))) },
+      { key: 'tasks', title: '待办提醒', rows: rows(this.data.pendingTasks.map(item => ({ title: item.name, detail: item.dueDate || '' }))) },
       { key: 'life', title: '生活进行时', rows: rows(this.data.lifeRecords.habits.map(item => ({ title: item.name || '未命名习惯', detail: item.checkedInToday ? '今日已打卡' : '习惯' }))) },
     ];
     saveStartupSections(userId, familyId, scopeKey, sections.filter(section => section.key !== 'attention' || section.rows.length > 0));
@@ -531,8 +530,12 @@ Page({
     }
     this._markFetched();
     const started = Date.now();
+    let unsubscribePreview: (() => void) | undefined;
     if (!hadView) {
       const preview = !previouslyLoaded && !force ? this._readStartupPreview() : null;
+      if (preview) unsubscribePreview = subscribeStartupPreviewInvalidation(() => {
+        if (epoch === this._contextEpoch) this.setData({ startupPreview: null });
+      });
       this.setData({ loading: true, loaded: false, startupPreview: preview, contextError: false, contextRequestId: '' },
         () => console.info('[HomeMew Startup] first presentation', { cacheHit: Boolean(preview), renderMs: Date.now() - started }));
     }
@@ -578,6 +581,7 @@ Page({
       const requestId = typeof err?.requestId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(err.requestId) ? err.requestId : '';
       this.setData({ loading: false, startupPreview: null, contextError: true, contextRequestId: requestId });
     } finally {
+      unsubscribePreview?.();
       if (epoch === this._contextEpoch) this._contextPending = false;
     }
   },

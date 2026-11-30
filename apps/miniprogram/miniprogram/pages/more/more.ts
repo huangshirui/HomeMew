@@ -1,6 +1,6 @@
 import { currentFamilyStore,familiesStore,loadFamilies,refreshFamilyState } from '../../stores/index';
 import { ensureRuntimeReady } from '../../services/runtime-bootstrap';
-import { readStartupPreview } from '../../services/startup-preview';
+import { readStartupPreview, subscribeStartupPreviewInvalidation } from '../../services/startup-preview';
 
 Page({
   data:{
@@ -37,6 +37,9 @@ Page({
   },
   async loadData():Promise<void>{
     this.setData({loadError:false});
+    const unsubscribe = this.data.startupPreview ? subscribeStartupPreviewInvalidation(() => {
+      this.setData({startupPreview:false,familyName:'家庭信息暂不可用',familyAvatar:null,familyCount:0});
+    }) : undefined;
     try{
       await ensureRuntimeReady();
       const families=await loadFamilies();
@@ -48,7 +51,7 @@ Page({
       this.setData({loadError:true,startupPreview:false});
       if(wasPreview) this.setData({familyName:'家庭信息暂不可用',familyAvatar:null,familyCount:0});
       else this.showStores();
-    }
+    }finally{unsubscribe?.();}
   },
   showStores():void{
     const family=currentFamilyStore.value;

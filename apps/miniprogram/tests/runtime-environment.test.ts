@@ -34,6 +34,7 @@ test('one-time migration discards stale staging login and family state', () => {
     [STORAGE_KEYS.accessToken]: 'old-staging-token',
     [STORAGE_KEYS.currentFamilyId]: 'staging-family',
     [STORAGE_KEYS.homeCache]: 'old-staging-cache',
+    [STORAGE_KEYS.startupPreview]: 'old-staging-preview',
   };
   const storage = new Map(Object.entries(initial));
   const oldWx = (globalThis as { wx?: unknown }).wx;
@@ -48,6 +49,7 @@ test('one-time migration discards stale staging login and family state', () => {
     assert.equal(storage.has(STORAGE_KEYS.accessToken), false);
     assert.equal(storage.has(STORAGE_KEYS.currentFamilyId), false);
     assert.equal(storage.has(STORAGE_KEYS.homeCache), false);
+    assert.equal(storage.has(STORAGE_KEYS.startupPreview), false);
   } finally {
     if (oldWx === undefined) delete (globalThis as { wx?: unknown }).wx;
     else (globalThis as { wx?: unknown }).wx = oldWx;

@@ -88,7 +88,7 @@ All authenticated requests must use the shared request layer. It must:
 
 `currentFamilyId` is UI state only. LifeSpace authorization is authoritative. Client and BFF role checks may control presentation/validation convenience only and must not become authority.
 
-At startup, refresh authentication, load the current user and accessible family Spaces, validate the cached family, then select/restore an accessible family. A bounded, session-bound presentation-only startup preview may render before this succeeds under the 2026-11-30 startup-preview decision. It must never populate authoritative stores or enable mutation; a denial or changed identity/family clears it.
+At startup, refresh authentication, load the current user and accessible family Spaces, validate the cached family, then select/restore an accessible family. A bounded, 48-hour presentation-only startup preview tied to the last verified local WeChat session (independent of bearer expiry) may render before this succeeds under the 2026-11-30 startup-preview decision. It must never populate authoritative stores or enable mutation; a denial or changed identity/family clears it.
 
 ## Time and concurrency
 
