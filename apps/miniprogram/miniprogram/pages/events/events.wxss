@@ -584,3 +584,11 @@ page {
   font-size: 28rpx;
   padding: 0 40rpx;
 }
+
+/* Read-only startup projection, no interactive controls. */
+.tab-preview-note { padding: 16rpx 32rpx; text-align: center; color: var(--color-text-hint); font-size: 24rpx; }
+.tab-preview-body { padding: 0 32rpx 160rpx; }
+.tab-preview-heading { padding: 20rpx 0 12rpx; color: var(--color-text-hint); font-size: 25rpx; }
+.tab-preview-card { display:flex; flex-direction:column; gap:10rpx; padding:24rpx; margin-bottom:16rpx; background:var(--color-card); border-radius:20rpx; }
+.tab-preview-title { color:var(--color-text-primary); font-size:30rpx; }
+.tab-preview-detail { color:var(--color-text-hint); font-size:24rpx; }

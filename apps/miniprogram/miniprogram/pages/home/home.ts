@@ -25,7 +25,7 @@ import {
   refreshFamilyState,
 } from '../../stores/index';
 import { ensureRuntimeReady } from '../../services/runtime-bootstrap';
-import { readStartupPreview, rememberStartupFamily, saveStartupSections, clearStartupPreview, selectStartupSections, subscribeStartupPreviewInvalidation, type StartupPreview, type PreviewSection } from '../../services/startup-preview';
+import { readStartupPreview, rememberStartupFamily, saveStartupSections, clearStartupPreview, clearStartupSections, selectStartupSections, subscribeStartupPreviewInvalidation, type StartupPreview, type PreviewSection } from '../../services/startup-preview';
 import {
   showSuccess,
   showError,
@@ -497,7 +497,7 @@ Page({
     // A failed section must not keep an older preview visible on the next cold start.
     if (this.data.eventsError || this.data.tasksError || this.data.daysError ||
         Object.values(this.data.lifeErrors).some(Boolean)) {
-      clearStartupPreview();
+      clearStartupSections();
       return;
     }
     rememberStartupFamily(userId, family, familiesStore.value.length);

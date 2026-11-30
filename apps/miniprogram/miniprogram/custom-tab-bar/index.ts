@@ -1,4 +1,5 @@
 import { currentFamilyStore } from '../stores/index';
+import { isRuntimeReady } from '../services/runtime-bootstrap';
 
 type TabItem = {
   pagePath: string;
@@ -36,6 +37,11 @@ Component({
   },
 
   methods: {
+    canCreate(): boolean {
+      const pages = getCurrentPages();
+      const page = pages[pages.length - 1];
+      return isRuntimeReady() && !page?.data?.startupPreview && !page?.data?.tabStartupPreview;
+    },
     /** 4 个真 tab：切换页面，不改变中央面板 */
     switchTab(e: WechatMiniprogram.TouchEvent): void {
       const url = e.currentTarget.dataset.path as string;
@@ -44,6 +50,7 @@ Component({
 
     /** 中央凸起「＋」：切换底部面板，无选中态、不切页 */
     onPlusTap(): void {
+      if (!this.canCreate()) { wx.showToast({ title: '正在同步，请稍后操作', icon: 'none' }); return; }
       this.setData({ sheetOpen: !this.data.sheetOpen });
     },
 
@@ -66,6 +73,7 @@ Component({
     },
 
     onActionTap(e: WechatMiniprogram.TouchEvent): void {
+      if (!this.canCreate()) { this.setData({ sheetOpen: false }); return; }
       const { path, disabled } = e.currentTarget.dataset as { path: string; disabled: boolean };
       if (disabled) {
         wx.showToast({ title: '敬请期待', icon: 'none' });

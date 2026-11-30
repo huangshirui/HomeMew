@@ -9,9 +9,12 @@ export const STARTUP_PREVIEW_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 export type PreviewFamily = { id: string; name: string; avatarUrl: string | null; timezone: string };
 export type PreviewRow = { key: string; title: string; detail: string };
 export type PreviewSection = { key: string; title: string; rows: PreviewRow[] };
+export type PreviewTab = 'events' | 'tasks';
+export type TabPreview = { savedAt: number; scope: string; timezone: string; sections: PreviewSection[]; truncated: boolean };
 export type StartupPreview = {
   version: 2; userId: string; family: PreviewFamily; familyCount: number;
   familySavedAt: number; savedAt: number; scopeKey: string; sections: PreviewSection[];
+  tabs?: Partial<Record<PreviewTab, TabPreview>>;
 };
 const listeners = new Set<() => void>();
 export function subscribeStartupPreviewInvalidation(listener: () => void): () => void {
@@ -85,6 +88,7 @@ export function rememberStartupFamily(userId: string, family: PreviewFamily | nu
       version: 2, userId, family: { id: family.id, name: family.name, avatarUrl: family.avatarUrl || null, timezone: family.timezone },
       familyCount, familySavedAt: now, savedAt: same && previous ? previous.savedAt : 0,
       scopeKey: same && previous ? previous.scopeKey : '', sections: same && previous ? previous.sections : [],
+      tabs: same && previous ? previous.tabs : undefined,
     };
     wx.setStorageSync(STARTUP_PREVIEW_KEY, value);
   } catch { /* optional cache must never break bootstrap */ }
@@ -98,5 +102,46 @@ export function saveStartupSections(userId: string, familyId: string, scopeKey: 
       rows: section.rows.slice(0, 12).map(row => ({key: row.key, title: row.title, detail: row.detail})),
     }));
     wx.setStorageSync(STARTUP_PREVIEW_KEY, { ...previous, savedAt: now, scopeKey, sections: sanitized });
+  } catch { /* optional cache */ }
+}
+
+/** A separate age and exact filter/timezone per Tab; no cached IDs or versions. */
+export function readTabStartupPreview(tab: PreviewTab, scope: string, timezone: string, now = Date.now()): TabPreview | null {
+  const preview = readStartupPreview(now)?.tabs?.[tab];
+  if (!preview || !fresh(preview.savedAt, now) || preview.scope !== scope ||
+      preview.timezone !== timezone || !Array.isArray(preview.sections)) return null;
+  return preview;
+}
+export function saveTabStartupPreview(tab: PreviewTab, userId: string, familyId: string, scope: string, timezone: string, sections: PreviewSection[], now = Date.now()): void {
+  try {
+    const previous = readStartupPreview(now);
+    if (!previous || previous.userId !== userId || previous.family.id !== familyId || !scope || !timezone) return;
+    let remaining = 150;
+    let truncated = false;
+    const safe: PreviewSection[] = [];
+    for (const section of sections) {
+      const rows = section.rows.slice(0, remaining).map((row, i) => ({
+        key: String(i), title: row.title, detail: row.detail,
+      }));
+      if (section.rows.length > rows.length) truncated = true;
+      if (rows.length) safe.push({ key: String(safe.length), title: section.title, rows });
+      remaining -= rows.length;
+    }
+    wx.setStorageSync(STARTUP_PREVIEW_KEY, { ...previous, tabs: { ...previous.tabs,
+      [tab]: { savedAt: now, scope, timezone, sections: safe, truncated } } });
+  } catch { /* optional cache */ }
+}
+export function clearStartupSections(now = Date.now()): void {
+  try {
+    const previous = readStartupPreview(now);
+    if (previous) wx.setStorageSync(STARTUP_PREVIEW_KEY, { ...previous, savedAt: 0, scopeKey: '', sections: [] });
+  } catch { /* optional cache */ }
+}
+export function clearTabStartupPreview(tab: PreviewTab, now = Date.now()): void {
+  try {
+    const previous = readStartupPreview(now);
+    if (!previous?.tabs) return;
+    const tabs = { ...previous.tabs }; delete tabs[tab];
+    wx.setStorageSync(STARTUP_PREVIEW_KEY, { ...previous, tabs });
   } catch { /* optional cache */ }
 }

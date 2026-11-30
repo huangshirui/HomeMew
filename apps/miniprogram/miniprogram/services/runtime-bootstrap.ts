@@ -80,3 +80,6 @@ export async function ensureRuntimeReady(options: { force?: boolean } = {}): Pro
 export function resetRuntimeReady(): void {
   runtimeReady = false;
 }
+
+/** UI-only readiness: never an authority check. */
+export function isRuntimeReady(): boolean { return runtimeReady && !readyPromise && !!userStore.value; }

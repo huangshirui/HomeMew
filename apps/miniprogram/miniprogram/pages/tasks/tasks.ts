@@ -16,6 +16,7 @@ import { listTasks, completeTask } from '../../services/tasks';
 import { listFamilyMembers } from '../../services/families';
 import { currentFamilyStore, userStore } from '../../stores/index';
 import { ensureRuntimeReady } from '../../services/runtime-bootstrap';
+import { readStartupPreview, readTabStartupPreview, saveTabStartupPreview, clearTabStartupPreview, clearStartupPreview, isStartupPreviewDenied, subscribeStartupPreviewInvalidation, type TabPreview } from '../../services/startup-preview';
 import { consumeDirty, markDirty, subscribe } from '../../stores/dirty';
 import {
   loadTasksScope,
@@ -65,6 +66,8 @@ const POLL_INTERVAL_MS = 60 * 1000;
 
 Page({
   data: {
+    tabStartupPreview: null as TabPreview | null,
+    tabStartupFamily: '',
     initError: false,
     // 成员范围
     scope: 'me' as TasksScope,
@@ -86,6 +89,8 @@ Page({
 
   /** 请求序号：用于丢弃过期（家庭切换 / 范围切换 / 慢网络）返回结果 */
   _reqSeq: 0,
+  _startupPending: false,
+  _startupGeneration: 0,
   /** 缓存 onLoad 入参，供初始化失败后重试复用 */
   _initOptions: null as { familyId?: string } | null,
 
@@ -101,10 +106,29 @@ Page({
   _lastFetchAt: 0,
 
   async onLoad(options: { familyId?: string }): Promise<void> {
+    if (this._startupPending) return;
     this._initOptions = options;
+    this._startupPending = true;
+    const generation = ++this._startupGeneration;
+    let unsubscribe: (() => void) | undefined;
     try {
+      const cached = readStartupPreview();
+      if (cached && (!options?.familyId || options.familyId === cached.family.id)) {
+        const scope = loadTasksScope(cached.family.id, cached.userId);
+        const timezone = getViewingTimeZone(cached.family.timezone);
+        const preview = readTabStartupPreview('tasks', scope, timezone);
+        if (preview) {
+          this.setData({ tabStartupPreview: preview, tabStartupFamily: cached.family.name });
+          unsubscribe = subscribeStartupPreviewInvalidation(() => {
+            if (generation === this._startupGeneration) this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
+          });
+        }
+      }
+      try {
       await ensureRuntimeReady();
+      if (generation !== this._startupGeneration) return;
     } catch (error) {
+      if (generation !== this._startupGeneration) return;
       console.error('[Tasks] Runtime bootstrap failed:', error);
       this.setData({ loaded: true, noFamily: false, initError: true, listError: true });
       return;
@@ -122,14 +146,26 @@ Page({
       scope,
       scopeLabel: this.labelForScope(scope),
     });
-    this.loadMembers();
-    this.loadTasks();
+    const preview = this.data.tabStartupPreview;
+    if (preview && (preview.scope !== scope || preview.timezone !== getViewingTimeZone(currentFamilyStore.value?.timezone))) {
+      this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
+    }
+    void this.loadMembers();
+    await this.loadTasks();
+    } finally {
+      unsubscribe?.();
+      if (generation === this._startupGeneration) {
+        this._startupPending = false;
+        this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
+      }
+    }
   },
 
   onShow(): void {
     this.getTabBar()?.setData({ selected: 2 });
     this._subscribeDirty();
     this._startPoll();
+    if (this._startupPending) return;
     const familyId = currentFamilyStore.value?.id || '';
     // The failed initialization is not a successful empty household.
     if (this.data.initError) return;
@@ -163,6 +199,9 @@ Page({
   },
 
   onUnload(): void {
+    this._startupGeneration++;
+    this._reqSeq++;
+    this._startupPending = false;
     this._unsubscribeDirty();
     this._stopPoll();
   },
@@ -206,6 +245,10 @@ Page({
     this.setData({
       familyId,
       noFamily: false,
+      loaded: false,
+      pendingTasks: [],
+      pendingCount: 0,
+      overdueCount: 0,
       scope,
       scopeLabel: this.labelForScope(scope),
       scopeOptions: [],
@@ -297,6 +340,7 @@ Page({
   },
 
   onOpenScope(): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     if (this.data.scopeOptions.length === 0) {
       this.buildScopeOptions();
     }
@@ -332,6 +376,8 @@ Page({
     const familyId = this.data.familyId;
     if (!familyId) return;
     const reqSeq = ++this._reqSeq;
+    const requestUser = userStore.value?.id || '';
+    const requestScope = this.data.scope;
     // 记录拉取时间：任何来源（首屏 / 下拉 / 脏标记 / 切范围 / 轮询）都刷新节流窗口
     this._lastFetchAt = Date.now();
     this.setData({ listError: false });
@@ -346,6 +392,10 @@ Page({
       // 家庭已切换 / 存在更新的请求：丢弃过期结果，避免旧数据覆盖当前页面
       if (reqSeq !== this._reqSeq || familyId !== this.data.familyId) return;
       const pendingTasks = this.mapTasks(tasks);
+      if (requestUser && requestUser === userStore.value?.id && currentFamilyStore.value?.id === familyId &&
+          requestScope === this.data.scope) {
+        this._saveTabStartupPreview(familyId, pendingTasks);
+      }
       this.setData({
         pendingTasks,
         pendingCount: pendingTasks.length,
@@ -366,9 +416,21 @@ Page({
       if (reqSeq !== this._reqSeq || familyId !== this.data.familyId) return;
       console.error('[Tasks] Load failed:', error);
       const err = error as { code?: string; message?: string };
+      if (isStartupPreviewDenied(err?.code || '')) clearStartupPreview();
+      else clearTabStartupPreview('tasks');
       this.setData({ loaded: true, listError: true });
       showError(getErrorMessage(err.code, err.message));
     }
+  },
+
+  _saveTabStartupPreview(familyId: string, pendingTasks: TaskView[]): void {
+    const uid = userStore.value?.id;
+    if (!uid || currentFamilyStore.value?.id !== familyId || this.data.familyId !== familyId ||
+        this.data.scope !== loadTasksScope(familyId, uid)) return;
+    saveTabStartupPreview('tasks', uid, familyId, this.data.scope, getViewingTimeZone(currentFamilyStore.value?.timezone),
+      [{ key: 'pending', title: '进行中', rows: pendingTasks.map((item, i) => ({
+        key: String(i), title: item.name, detail: [item.dueDate, item.assigneeText].filter(Boolean).join(' · '),
+      })) }]);
   },
 
   onRetry(): void {
@@ -378,6 +440,7 @@ Page({
 
   /** 下拉刷新：仅内容区下拉（nav-bar 固定），重新拉取待办与成员 */
   onRefresh(): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     if (this.data.noFamily) {
       this.setData({ refreshing: false });
       return;
@@ -420,6 +483,7 @@ Page({
   /* ---------------- 交互 ---------------- */
 
   async onToggleStatus(e: WechatMiniprogram.TouchEvent): Promise<void> {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     const id = e.currentTarget.dataset.id as string;
     const familyId = this.data.familyId;
     const task = this.data.pendingTasks.find(t => t.id === id);
@@ -440,6 +504,7 @@ Page({
         pendingCount: pendingTasks.length,
         overdueCount: pendingTasks.filter(t => t.isOverdue).length,
       });
+      this._saveTabStartupPreview(familyId, pendingTasks);
       // 通知首页 / 已完成子页刷新
       markDirty('tasks');
     } catch (error: unknown) {
@@ -463,6 +528,7 @@ Page({
   },
 
   onTaskTap(e: WechatMiniprogram.TouchEvent): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     const id = e.currentTarget.dataset.id as string;
     if (!id) return;
     wx.navigateTo({
@@ -472,6 +538,7 @@ Page({
 
   /** 进入已完成待办子页 */
   onViewCompleted(): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     if (!this.data.familyId) return;
     wx.navigateTo({
       url: `/pages/tasks/completed?familyId=${this.data.familyId}`,
@@ -479,6 +546,7 @@ Page({
   },
 
   onCreate(): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     if (!this.data.familyId) return;
     wx.navigateTo({
       url: `/pages/tasks/edit?familyId=${this.data.familyId}`,
@@ -486,10 +554,12 @@ Page({
   },
 
   onCreateFamily(): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     wx.navigateTo({ url: '/pages/family/create' });
   },
 
   onJoinFamily(): void {
+    if (this._startupPending || this.data.tabStartupPreview) return;
     wx.navigateTo({ url: '/pages/family/join' });
   },
 });

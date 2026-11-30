@@ -1,6 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { clearStartupPreview, readStartupPreview, rememberStartupFamily, saveStartupSections, STARTUP_PREVIEW_KEY, STARTUP_PREVIEW_MAX_AGE_MS, invalidateStartupPreviewForUser, invalidateStartupPreviewForFamilies, subscribeStartupPreviewInvalidation, selectStartupSections } from '../miniprogram/services/startup-preview.ts';
+import { clearStartupPreview, readStartupPreview, rememberStartupFamily, saveStartupSections, STARTUP_PREVIEW_KEY, STARTUP_PREVIEW_MAX_AGE_MS, invalidateStartupPreviewForUser, invalidateStartupPreviewForFamilies, subscribeStartupPreviewInvalidation, selectStartupSections, readTabStartupPreview, saveTabStartupPreview, clearTabStartupPreview, clearStartupSections } from '../miniprogram/services/startup-preview.ts';
 const storage = new Map<string, any>();
 const now = Date.parse('2026-11-30T00:00:00Z');
 const family = { id: 'spc_one', name: 'Synthetic', avatarUrl: null, timezone: 'Asia/Shanghai', role: 'admin' };
@@ -77,4 +77,21 @@ test('verified identity change, disabled user and removed family invalidate visi
     invalidateStartupPreviewForUser('usr_a','disabled');
     assert.equal(invalidations,3);assert.equal(readStartupPreview(at),null);
   }finally{unsubscribe();}
+});
+
+test('tab previews have independent ages, exact scope and timezone and bounded read-only rows',()=>{
+  rememberStartupFamily('usr_a',family,1,now);
+  saveTabStartupPreview('events','usr_a',family.id,'me','Asia/Shanghai',sections,now);
+  saveTabStartupPreview('tasks','usr_a',family.id,'me','Asia/Shanghai',[{key:'pending',title:'Tasks',rows:Array.from({length:170},(_,i)=>({key:'private-id-'+i,title:'Task '+i,detail:'2026-12-01',version:1}))}],now+100);
+  const tasks=readTabStartupPreview('tasks','me','Asia/Shanghai',now+100)!;
+  assert.equal(tasks.sections[0].rows.length,150);assert.equal(tasks.truncated,true);
+  assert.equal('version' in tasks.sections[0].rows[0],false);assert.equal(tasks.sections[0].rows[0].key,'0');
+  assert.equal(readTabStartupPreview('tasks','all','Asia/Shanghai',now+100),null);
+  assert.equal(readTabStartupPreview('tasks','me','UTC',now+100),null);
+  clearStartupSections(now+100);assert.ok(readTabStartupPreview('events','me','Asia/Shanghai',now+100));
+  rememberStartupFamily('usr_a',family,1,now+24*3600000);
+  assert.equal(readTabStartupPreview('events','me','Asia/Shanghai',now+48*3600000+1),null);
+  assert.ok(readTabStartupPreview('tasks','me','Asia/Shanghai',now+48*3600000+1));
+  clearTabStartupPreview('tasks',now+48*3600000+1);assert.equal(readTabStartupPreview('tasks','me','Asia/Shanghai',now+48*3600000+1),null);
+  clearStartupPreview();assert.equal(readTabStartupPreview('events','me','Asia/Shanghai',now),null);
 });

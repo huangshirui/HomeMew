@@ -6,6 +6,22 @@
   <block wx:if="{{initError}}">
     <view class="empty-state"><text class="empty-title">系统暂时不可用</text><text class="empty-desc">暂时无法读取家庭信息，请检查网络或稍后重试。</text><view class="empty-actions"><button class="btn-primary" bindtap="onRetry">重新加载</button></view></view>
   </block>
+  <block wx:elif="{{tabStartupPreview}}">
+    <view class="tab-preview-note">正在同步 · 暂时只读 · {{tabStartupFamily}}</view>
+    <scroll-view class="tasks-scroll" scroll-y>
+      <view class="tab-preview-body">
+        <view wx:for="{{tabStartupPreview.sections}}" wx:key="key" wx:for-item="section">
+          <view class="tab-preview-heading">{{section.title}}</view>
+          <view wx:for="{{section.rows}}" wx:key="key" class="tab-preview-card">
+            <text class="tab-preview-title">{{item.title}}</text>
+            <text wx:if="{{item.detail}}" class="tab-preview-detail">{{item.detail}}</text>
+          </view>
+        </view>
+        <view wx:if="{{!tabStartupPreview.sections.length}}" class="tab-preview-note">上次同步时暂无内容</view>
+        <view wx:if="{{tabStartupPreview.truncated}}" class="tab-preview-note">仅展示部分缓存，正在更新完整列表</view>
+      </view>
+    </scroll-view>
+  </block>
   <block wx:elif="{{noFamily}}">
     <view class="empty-state">
       <image class="empty-image" src="/assets/images/empty-family.png" mode="aspectFit" />
