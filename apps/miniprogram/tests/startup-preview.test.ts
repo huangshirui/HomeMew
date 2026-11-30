@@ -1,5 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import { clearStartupPreview, readStartupPreview, rememberStartupFamily, saveStartupSections, STARTUP_PREVIEW_KEY, STARTUP_PREVIEW_MAX_AGE_MS, invalidateStartupPreviewForUser, invalidateStartupPreviewForFamilies, subscribeStartupPreviewInvalidation, selectStartupSections, readTabStartupPreview, saveTabStartupPreview, clearTabStartupPreview, clearStartupSections } from '../miniprogram/services/startup-preview.ts';
 const storage = new Map<string, any>();
 const now = Date.parse('2026-11-30T00:00:00Z');
@@ -94,4 +95,17 @@ test('tab previews have independent ages, exact scope and timezone and bounded r
   assert.ok(readTabStartupPreview('tasks','me','Asia/Shanghai',now+48*3600000+1));
   clearTabStartupPreview('tasks',now+48*3600000+1);assert.equal(readTabStartupPreview('tasks','me','Asia/Shanghai',now+48*3600000+1),null);
   clearStartupPreview();assert.equal(readTabStartupPreview('events','me','Asia/Shanghai',now),null);
+});
+
+test('startup preview templates are non-interactive and all four tabs keep live permission checks',()=>{
+  const source=(p:string)=>readFileSync(new URL('../miniprogram/'+p,import.meta.url),'utf8');
+  for(const tab of ['events','tasks']){
+    const ts=source('pages/'+tab+'/'+tab+'.ts'), w=source('pages/'+tab+'/'+tab+'.wxml');
+    const preview=w.slice(w.indexOf('wx:elif="{{tabStartupPreview}}"'),w.indexOf('wx:elif="{{noFamily}}"'));
+    assert.ok(preview.length>0);assert.doesNotMatch(preview,/bindtap|catchtap|<button|data-id/);
+    assert.ok(ts.indexOf('readTabStartupPreview(',ts.indexOf('async onLoad'))<ts.indexOf('await ensureRuntimeReady();',ts.indexOf('async onLoad')));
+    assert.match(ts,/if \(this\._startupPending \|\| this\.data\.tabStartupPreview\) return;/);
+  }
+  const bar=source('custom-tab-bar/index.ts');
+  assert.match(bar,/isRuntimeReady\(\).*tabStartupPreview/);
 });

@@ -224,55 +224,57 @@ Page({
     const generation = ++this._startupGeneration;
     let unsubscribe: (() => void) | undefined;
     try {
-      const cached = readStartupPreview();
-      if (cached && (!options?.familyId || options.familyId === cached.family.id) && !options?.date && !options?.attendee) {
-        const scope = loadEventsScope(cached.family.id, cached.userId);
-        const timezone = getViewingTimeZone(cached.family.timezone);
-        const preview = readTabStartupPreview('events', scope, timezone);
-        if (preview) {
-          this.setData({ tabStartupPreview: preview, tabStartupFamily: cached.family.name });
-          unsubscribe = subscribeStartupPreviewInvalidation(() => {
-            if (generation === this._startupGeneration) this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
-          });
-        }
-      }
       try {
-      await ensureRuntimeReady();
-      if (generation !== this._startupGeneration) return;
-    } catch (error) {
-      if (generation !== this._startupGeneration) return;
-      console.error('[Events] Runtime bootstrap failed:', error);
-      this.setData({ loaded: true, noFamily: false, initError: true });
-      return;
-    }
-    this.setData({ initError: false });
-    const familyId = currentFamilyStore.value?.id || options.familyId || '';
-    if (!familyId) {
-      this.setData({ loaded: true, noFamily: true });
-      return;
-    }
-    // 查看时区必须先解析：todayYmd() 依赖它
-    this._resolveViewingTimezone();
-    const anchor = options?.date && /^\d{4}-\d{2}-\d{2}$/.test(options.date)
-      ? options.date
-      : todayYmd();
-    const uid = userStore.value?.id || '';
-    // 带 attendee=me 参数进入时仅本次生效，不覆盖持久化选择
-    const scope: EventsScope = options?.attendee === 'me'
-      ? 'me'
-      : loadEventsScope(familyId, uid);
-    this.setData({
-      familyId,
-      noFamily: false,
-      scope,
-      scopeLabel: this.labelForScope(scope),
-    });
-    const preview = this.data.tabStartupPreview;
-    if (preview && (preview.scope !== scope || preview.timezone !== getViewingTimeZone(currentFamilyStore.value?.timezone))) {
-      this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
-    }
-    void this.loadMembers();
-    await this.initialLoad(anchor);
+        const cached = readStartupPreview();
+        if (cached && (!options?.familyId || options.familyId === cached.family.id) && !options?.date && !options?.attendee) {
+          const scope = loadEventsScope(cached.family.id, cached.userId);
+          const timezone = getViewingTimeZone(cached.family.timezone);
+          const preview = readTabStartupPreview('events', scope, timezone);
+          if (preview) {
+            this.setData({ tabStartupPreview: preview, tabStartupFamily: cached.family.name });
+            unsubscribe = subscribeStartupPreviewInvalidation(() => {
+              if (generation === this._startupGeneration) this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
+            });
+          }
+        }
+      } catch { /* optional local preview */ }
+      try {
+        await ensureRuntimeReady();
+        if (generation !== this._startupGeneration) return;
+      } catch (error) {
+        if (generation !== this._startupGeneration) return;
+        console.error('[Events] Runtime bootstrap failed:', error);
+        this.setData({ loaded: true, noFamily: false, initError: true });
+        return;
+      }
+      this.setData({ initError: false });
+      const familyId = currentFamilyStore.value?.id || options.familyId || '';
+      if (!familyId) {
+        this.setData({ loaded: true, noFamily: true });
+        return;
+      }
+      // 查看时区必须先解析：todayYmd() 依赖它
+      this._resolveViewingTimezone();
+      const anchor = options?.date && /^\d{4}-\d{2}-\d{2}$/.test(options.date)
+        ? options.date
+        : todayYmd();
+      const uid = userStore.value?.id || '';
+      // 带 attendee=me 参数进入时仅本次生效，不覆盖持久化选择
+      const scope: EventsScope = options?.attendee === 'me'
+        ? 'me'
+        : loadEventsScope(familyId, uid);
+      this.setData({
+        familyId,
+        noFamily: false,
+        scope,
+        scopeLabel: this.labelForScope(scope),
+      });
+      const preview = this.data.tabStartupPreview;
+      if (preview && (preview.scope !== scope || preview.timezone !== getViewingTimeZone(currentFamilyStore.value?.timezone))) {
+        this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
+      }
+      void this.loadMembers();
+      await this.initialLoad(anchor);
     } finally {
       unsubscribe?.();
       if (generation === this._startupGeneration) {
@@ -286,7 +288,7 @@ Page({
     this.getTabBar()?.setData({ selected: 1 });
     this._subscribeDirty();
     this._startPoll();
-    if (this._startupPending) return;
+    if (this._startupPending) { this._startTick(); return; }
     const familyId = currentFamilyStore.value?.id || '';
     // The failed initialization is not a successful empty household.
     if (this.data.initError) return;
@@ -352,7 +354,7 @@ Page({
   },
 
   _poll(): void {
-    if (!this.data.loaded || this.data.noFamily) return;
+    if (this._startupPending || !this.data.loaded || this.data.noFamily) return;
     const familyId = currentFamilyStore.value?.id || '';
     if (!familyId || familyId !== this.data.familyId) return;
     // 正在扩展窗口：本轮跳过，等扩展完成后的下一轮再刷新
@@ -618,10 +620,11 @@ Page({
       this._rangeStart = start;
       this._rangeEnd = end;
       await this._applySections({
-        loaded: true,
+        loaded: true, tabStartupPreview: null, tabStartupFamily: '',
         reachedEarliest: start <= this._minDate,
         reachedLatest: end >= this._maxDate,
       });
+      if (reqSeq !== this._reqSeq || familyId !== this.data.familyId) return;
       this._saveTabStartupPreview(familyId);
       this.scrollToDate(anchor);
     } catch (error: unknown) {
@@ -726,7 +729,7 @@ Page({
       this.mergeEvents(events);
       this._dotCache = {};
       await this._applySections({});
-      this._saveTabStartupPreview(familyId);
+      if (reqSeq === this._reqSeq && familyId === this.data.familyId) this._saveTabStartupPreview(familyId);
     } catch (error: unknown) {
       if (reqSeq !== this._reqSeq || familyId !== this.data.familyId) return;
       const err = error as { code?: string; message?: string };

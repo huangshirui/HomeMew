@@ -511,7 +511,11 @@ Page({
       }))) },
       { key: 'events', title: '今天安排', rows: rows(this.data.todayEvents.map(item => ({ title: item.summary, detail: item.timeText }))) },
       { key: 'tasks', title: '待办提醒', rows: rows(this.data.pendingTasks.map(item => ({ title: item.name, detail: item.dueDate || '' }))) },
-      { key: 'life', title: '生活进行时', rows: rows(this.data.lifeRecords.habits.map(item => ({ title: item.name || '未命名习惯', detail: item.checkedInToday ? '今日已打卡' : '习惯' }))) },
+      { key: 'life', title: '生活进行时', rows: rows([
+        ...this.data.lifeRecords.habits.map(item => ({ title: item.name || '未命名习惯', detail: item.checkedInToday ? '今日已打卡' : '习惯' })),
+        ...this.data.lifeRecords.activities.map(item => ({ title: item.name || '未命名活动', detail: '活动' })),
+        ...this.data.lifeRecords.goals.map(item => ({ title: item.name || '未命名目标', detail: '目标' })),
+      ]) },
     ];
     saveStartupSections(userId, familyId, scopeKey, sections.filter(section => section.key !== 'attention' || section.rows.length > 0));
   },
@@ -553,7 +557,10 @@ Page({
       if (families.length && !current) throw Error('家庭上下文初始化失败');
       if (previousUser !== user.id || previousFamily?.id !== current?.id || !current) this._resetFamilyData();
       this._contextUserId = user.id;
-      this.setData({ currentFamily: current as FamilyView | null, loaded: true, loading: false, startupPreview: null,
+      const preview = this.data.startupPreview;
+      const keepPreview = current && preview?.userId === user.id && preview.family.id === current.id &&
+        preview.family.timezone === current.timezone;
+      this.setData({ currentFamily: current as FamilyView | null, loaded: true, loading: false, startupPreview: keepPreview ? preview : null,
         contextError: false, contextRequestId: '', homeScope: loadHomeScope(current?.id || '', user.id) },
         () => this.applyNavTitle(current as FamilyView | null));
       if (current) {
@@ -563,7 +570,10 @@ Page({
         const taskRefresh = this.loadTasks(current.id);
         const dayRefresh = this.loadAttentionDays(current.id);
         await Promise.all([eventRefresh, taskRefresh, dayRefresh, this.loadLife(current.id)]);
-        if (epoch === this._contextEpoch) this._saveStartupPreview(user.id, current.id, scopeKey);
+        if (epoch === this._contextEpoch) {
+          this._saveStartupPreview(user.id, current.id, scopeKey);
+          this.setData({ startupPreview: null });
+        }
         console.info('[HomeMew Startup] home ready', { totalMs: Date.now() - started });
       }
     } catch (cause) {

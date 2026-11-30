@@ -112,46 +112,48 @@ Page({
     const generation = ++this._startupGeneration;
     let unsubscribe: (() => void) | undefined;
     try {
-      const cached = readStartupPreview();
-      if (cached && (!options?.familyId || options.familyId === cached.family.id)) {
-        const scope = loadTasksScope(cached.family.id, cached.userId);
-        const timezone = getViewingTimeZone(cached.family.timezone);
-        const preview = readTabStartupPreview('tasks', scope, timezone);
-        if (preview) {
-          this.setData({ tabStartupPreview: preview, tabStartupFamily: cached.family.name });
-          unsubscribe = subscribeStartupPreviewInvalidation(() => {
-            if (generation === this._startupGeneration) this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
-          });
-        }
-      }
       try {
-      await ensureRuntimeReady();
-      if (generation !== this._startupGeneration) return;
-    } catch (error) {
-      if (generation !== this._startupGeneration) return;
-      console.error('[Tasks] Runtime bootstrap failed:', error);
-      this.setData({ loaded: true, noFamily: false, initError: true, listError: true });
-      return;
-    }
-    this.setData({ initError: false, listError: false });
-    const familyId = currentFamilyStore.value?.id || options.familyId || '';
-    if (!familyId) {
-      this.setData({ loaded: true, noFamily: true });
-      return;
-    }
-    const scope = loadTasksScope(familyId, userStore.value?.id || '');
-    this.setData({
-      familyId,
-      noFamily: false,
-      scope,
-      scopeLabel: this.labelForScope(scope),
-    });
-    const preview = this.data.tabStartupPreview;
-    if (preview && (preview.scope !== scope || preview.timezone !== getViewingTimeZone(currentFamilyStore.value?.timezone))) {
-      this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
-    }
-    void this.loadMembers();
-    await this.loadTasks();
+        const cached = readStartupPreview();
+        if (cached && (!options?.familyId || options.familyId === cached.family.id)) {
+          const scope = loadTasksScope(cached.family.id, cached.userId);
+          const timezone = getViewingTimeZone(cached.family.timezone);
+          const preview = readTabStartupPreview('tasks', scope, timezone);
+          if (preview) {
+            this.setData({ tabStartupPreview: preview, tabStartupFamily: cached.family.name });
+            unsubscribe = subscribeStartupPreviewInvalidation(() => {
+              if (generation === this._startupGeneration) this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
+            });
+          }
+        }
+      } catch { /* optional local preview */ }
+      try {
+        await ensureRuntimeReady();
+        if (generation !== this._startupGeneration) return;
+      } catch (error) {
+        if (generation !== this._startupGeneration) return;
+        console.error('[Tasks] Runtime bootstrap failed:', error);
+        this.setData({ loaded: true, noFamily: false, initError: true, listError: true });
+        return;
+      }
+      this.setData({ initError: false, listError: false });
+      const familyId = currentFamilyStore.value?.id || options.familyId || '';
+      if (!familyId) {
+        this.setData({ loaded: true, noFamily: true });
+        return;
+      }
+      const scope = loadTasksScope(familyId, userStore.value?.id || '');
+      this.setData({
+        familyId,
+        noFamily: false,
+        scope,
+        scopeLabel: this.labelForScope(scope),
+      });
+      const preview = this.data.tabStartupPreview;
+      if (preview && (preview.scope !== scope || preview.timezone !== getViewingTimeZone(currentFamilyStore.value?.timezone))) {
+        this.setData({ tabStartupPreview: null, tabStartupFamily: '' });
+      }
+      void this.loadMembers();
+      await this.loadTasks();
     } finally {
       unsubscribe?.();
       if (generation === this._startupGeneration) {
@@ -230,7 +232,7 @@ Page({
   },
 
   _poll(): void {
-    if (!this.data.loaded || this.data.noFamily) return;
+    if (this._startupPending || !this.data.loaded || this.data.noFamily) return;
     const familyId = currentFamilyStore.value?.id || '';
     // 家庭已切换但页面尚未重置：本轮不请求，等 onShow / resetForFamily 接管
     if (!familyId || familyId !== this.data.familyId) return;
@@ -400,7 +402,7 @@ Page({
         pendingTasks,
         pendingCount: pendingTasks.length,
         overdueCount: pendingTasks.filter(t => t.isOverdue).length,
-        loaded: true,
+        loaded: true, tabStartupPreview: null, tabStartupFamily: '',
         listError: false,
       });
       for (const task of tasks) {
@@ -504,7 +506,8 @@ Page({
         pendingCount: pendingTasks.length,
         overdueCount: pendingTasks.filter(t => t.isOverdue).length,
       });
-      this._saveTabStartupPreview(familyId, pendingTasks);
+      // A single mutation must not extend the age of the whole previous list.
+      clearTabStartupPreview('tasks');
       // 通知首页 / 已完成子页刷新
       markDirty('tasks');
     } catch (error: unknown) {
