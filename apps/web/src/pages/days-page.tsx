@@ -1,3 +1,4 @@
+import { controlClass, textareaClass } from '../components/ui/form-control';
 import { useCursorList } from '../lib/use-cursor-list';
 import { CursorListFooter } from '../components/ui/cursor-list-footer';
 import { ListState } from '../components/ui/list-state';
@@ -68,8 +69,7 @@ type OccurrenceDraft = {
   note: string;
 };
 
-const inputClass = 'h-10 w-full rounded-2xl border border-stone-200 bg-white px-3 text-sm text-stone-900 outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100';
-const textareaClass = 'min-h-24 w-full resize-y rounded-2xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100';
+const inputClass = controlClass;
 const KIND_COPY: Record<DayKind, { label: string; hint: string }> = {
   elapsed: { label: '已经多久', hint: '从某一天开始累计天数' },
   countdown: { label: '还有多久', hint: '倒数到某一天' },
