@@ -359,3 +359,8 @@ LifeSpace Event 已使用结构化 Location。Web 与 Mini BFF 固定通过 `eve
 ## 2026-10-26 unified Access link correction
 
 The accepted correction in `docs/decisions/2026-10-26-unified-access-account-link.md` supersedes the independent mailbox-authorization design. Email entry and one-time code confirmation bind the same existing LifeSpace user through the stable HomeMew Mini BFF, while the currently deployed LifeSpace Identity 0.15/schema 14 owns a LifeSpace-global login mailbox reservation and separate verified Access principal links. Pending email is not proof; Access independently verifies the claim before the Web session can use it. Other independently linked identities and the usr_* identity remain intact when a mailbox changes. Mini settings retain the existing pending/linked status and link-code alternative. HomeMew stores no identity authority. The 0.14/schema 13 description in the original accepted decision is historical; see the 2026-10-26 Identity 0.15 consumer compatibility addendum. HomeMew Web/Backend releases and Mini distribution remain independently gated; an Identity Production deployment is not a HomeMew production rollout.
+
+
+### Shared Web UX Contract / 公共体验规范
+
+All new and dynamically generated Web pages must follow [Host UX Contract](../../docs/decisions/2026-12-01-web-host-ux-contract.md). Reuse shared Tabs/SegmentedControl, cursor-list loading, modal, Toast, encrypted-field labels, and RecordContent rather than styling separate equivalents. Inventory is the initial reference for paginated risk/date/name sorting and compact expiry shortcuts. Existing older list/directory implementations are migrated separately; no Mini contract change.

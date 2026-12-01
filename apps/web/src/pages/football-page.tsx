@@ -1,6 +1,7 @@
+import { Tabs } from '../components/ui/view-switch';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { BarChart3, CalendarDays, ChevronDown, ChevronLeft, Clock3, Handshake, Plus, RefreshCw, Shield, SlidersHorizontal, Trash2, Trophy, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, Clock3, Handshake, Plus, RefreshCw, Shield, SlidersHorizontal, Trash2, Trophy, X } from 'lucide-react';
 import { useHousehold } from '../components/household-provider';
 import { RecordIconField, RecordIconMark, emptyIconDraft, iconDraftFor, presentationToSave, type RecordIconDraft } from '../components/record-icon';
 import { Button } from '../components/ui/button';
@@ -558,15 +559,7 @@ export function FootballPage() {
       </>}
     </PageHeader>
     {!managing && !isDetail && <div className="flex flex-wrap items-center justify-between gap-3">
-      <div role="tablist" aria-label="足球主功能" className="flex gap-2">
-        {[{ key: 'record' as const, name: '记录', icon: CalendarDays },
-          { key: 'stats' as const, name: '统计', icon: BarChart3 }].map(t =>
-          <button key={t.key} role="tab" aria-selected={tab === t.key} onClick={() => { setTab(t.key); setSelected(null); }}
-            className={'flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium ' +
-              (tab === t.key ? 'bg-emerald-700 text-white' : 'bg-white text-stone-600 ring-1 ring-stone-200')}>
-            <t.icon className="size-4"/>{t.name}
-          </button>)}
-      </div>
+      <Tabs label="足球主功能" value={tab} options={[{value:'record',label:'记录'},{value:'stats',label:'统计'}]} onChange={value=>{setTab(value);setSelected(null);}}/>
       <div className="flex w-full min-w-0 flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:items-center">
         <label className="flex min-w-0 items-center gap-2 whitespace-nowrap text-sm text-stone-600">球员
           <select aria-label="球员" className={input + ' min-w-0 flex-1 sm:w-36 sm:flex-none'} value={personId} onChange={e => selectPerson(e.target.value)}>

@@ -1,3 +1,4 @@
+import { SegmentedControl } from '../components/ui/view-switch';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Check, CheckSquare2, Circle, Clock3, Plus, RefreshCw, RotateCcw, Search, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
 import { RecordTitleField } from '../components/record-title-field';
@@ -315,10 +316,7 @@ export function TasksPage() {
         <>
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex rounded-xl bg-stone-100 p-1" role="group" aria-label="待办状态">
-                <button type="button" aria-pressed={tab === 'pending'} className={`rounded-lg px-4 py-2 text-sm font-medium ${tab === 'pending' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500'}`} onClick={() => setTab('pending')}>未完成</button>
-                <button type="button" aria-pressed={tab === 'completed'} className={`rounded-lg px-4 py-2 text-sm font-medium ${tab === 'completed' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500'}`} onClick={() => { setTab('completed'); if (dueFilter === 'overdue') setDueFilter('all'); }}>已完成</button>
-              </div>
+              <SegmentedControl label="待办状态" value={tab} options={[{value:'pending',label:'未完成'},{value:'completed',label:'已完成'}]} onChange={value=>{setTab(value);if(value==='completed'&&dueFilter==='overdue')setDueFilter('all');}}/>
               <Button variant="ghost" size="icon" aria-label="刷新" disabled={loading} onClick={() => setRefreshToken((value) => value + 1)}><RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} /></Button>
             </div>
             {filterOpen ? <div id="task-search-filters" className="space-y-3 rounded-3xl bg-white p-3 shadow-sm ring-1 ring-stone-200/80 sm:p-4">

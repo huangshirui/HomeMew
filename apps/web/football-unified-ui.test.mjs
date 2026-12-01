@@ -17,8 +17,9 @@ const stats = read('./src/pages/football-stats.ts');
 
 test('football module exposes only Record and Statistics as top-level navigation', () => {
   assert.match(page, /'record' \| 'stats'/);
-  assert.match(page, /name: '记录'/);
-  assert.match(page, /name: '统计'/);
+  assert.match(page, /<Tabs label="足球主功能"/);
+  assert.match(page, /value:'record',label:'记录'/);
+  assert.match(page, /value:'stats',label:'统计'/);
   assert.doesNotMatch(page, /label:'球队与赛事'/);
   assert.match(page, /navigate\('\/football\/manage'\)/);
 });

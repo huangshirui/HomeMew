@@ -129,7 +129,7 @@ export function RecordIconMark({ icon, spaceId, modelKey, recordId, className = 
 }): ReactNode {
   if (icon?.type === 'emoji') return <span aria-hidden="true" className={className}>{icon.value}</span>;
   if (icon?.type === 'image') return <img alt="" aria-hidden="true"
-    src={recordIconSrc(spaceId, modelKey, recordId)}
+    src={recordIconSrc(spaceId, modelKey, recordId)} loading="lazy" decoding="async"
     className={`inline size-5 shrink-0 rounded-md object-contain ${className}`} />;
   return null;
 }

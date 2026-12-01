@@ -32,8 +32,8 @@ test('month and week views query different half-open local date windows', () => 
   assert.match(source, /startOfWeek\(/u);
   assert.match(source, /navigatePeriod\(-1\)/u);
   assert.match(source, /navigatePeriod\(1\)/u);
-  assert.match(source, /switchView\('week'\)/u);
-  assert.match(source, /aria-pressed=\{view === 'week'\}/u);
+  assert.match(source, /<SegmentedControl label="日历视图"/u);
+  assert.match(source, /onChange=\{switchView\}/u);
   assert.match(source, /<WeekTimeGrid/u);
 });
 

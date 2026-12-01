@@ -1,3 +1,4 @@
+import { SegmentedControl } from '../components/ui/view-switch';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Clock3, Gift, MapPin, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -728,10 +729,7 @@ export function CalendarPage() {
                 </select>
                 <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-1 top-1/2 size-3 -translate-y-1/2 text-stone-500" />
               </label>
-              <div className="hidden rounded-xl bg-stone-100 p-1 sm:inline-flex" role="group" aria-label="日历视图">
-                <button type="button" onClick={() => switchView('month')} aria-pressed={view === 'month'} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${view === 'month' ? 'bg-white text-emerald-800 shadow-sm' : 'text-stone-500 hover:text-stone-900'}`}>月</button>
-                <button type="button" onClick={() => switchView('week')} aria-pressed={view === 'week'} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${view === 'week' ? 'bg-white text-emerald-800 shadow-sm' : 'text-stone-500 hover:text-stone-900'}`}>周</button>
-              </div>
+              <SegmentedControl label="日历视图" className="hidden sm:inline-flex" value={view} options={[{value:'month',label:'月'},{value:'week',label:'周'}]} onChange={switchView}/>
               <Button variant="secondary" size="icon" className="size-9 sm:size-10" aria-label={view === 'month' ? '上个月' : '上一周'} onClick={() => navigatePeriod(-1)}><ChevronLeft className="size-4" /></Button>
               <Button variant="secondary" className="h-9 px-2 text-xs sm:h-10 sm:px-4 sm:text-sm" onClick={jumpToday}>今天</Button>
               <Button variant="secondary" size="icon" className="size-9 sm:size-10" aria-label={view === 'month' ? '下个月' : '下一周'} onClick={() => navigatePeriod(1)}><ChevronRight className="size-4" /></Button>
