@@ -1,3 +1,4 @@
+import { useToast } from '../components/ui/toast';
 import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { Tabs } from '../components/ui/view-switch';
@@ -105,7 +106,7 @@ export function FootballPage() {
   const [loading, setLoading] = useState(false);
   const [eventsLoading, setEventsLoading] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const toast=useToast();
   const [refresh, setRefresh] = useState(0);
   const [statMatches, setStatMatches] = useState<FootballMatch[]>([]);
   const [statEvents, setStatEvents] = useState<FootballPerformance[]>([]);
@@ -179,7 +180,7 @@ export function FootballPage() {
     setManagerFocus({team:'',competition:''}); attemptedRefLookup.current.clear();
     setOtherPeople([]); setPlayerDialog(false); setNewPlayerName('');
     setMoreOpen(false);
-    setMatchForm(null); setPerformanceForm(null); setSuccess(''); setError('');
+    setMatchForm(null); setPerformanceForm(null);  setError('');
   }, [spaceId]);
 
   useEffect(() => {
@@ -361,7 +362,7 @@ export function FootballPage() {
   function startMatch(record?: FootballMatch) {
     setMatchEditing(record ?? null);
     setMatchForm(record ? matchDraft(record) : { ...blankMatch(), playerPersonIds: personId ? [personId] : [] });
-    setFormError(''); setSuccess('');
+    setFormError(''); 
   }
   async function saveMatch(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -374,7 +375,7 @@ export function FootballPage() {
       });
       setSelected(result); setMatchEditing(null); setMatchForm(null);
       if (!isDetail) openMatchDetail(result);
-      setRefresh(n => n + 1); setSuccess('比赛已保存');
+      setRefresh(n => n + 1); toast('比赛已保存');
     } catch (cause) { setFormError(message(cause)); }
     finally { setSaving(false); }
   }
@@ -386,7 +387,7 @@ export function FootballPage() {
     setMoreOpen(false);
     setPerformanceEditing(record ?? null);
     setPerformanceForm(record ? performanceDraft(record) : blankPerformance(type, personId));
-    setFormError(''); setSuccess('');
+    setFormError(''); 
   }
   async function savePerformance(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -402,7 +403,7 @@ export function FootballPage() {
         body: JSON.stringify({ ...payload, ...(performanceEditing ? { version: performanceEditing.version } : {}) }),
       });
       setPerformanceForm(null); setPerformanceEditing(null);
-      setSuccess('比赛表现已保存'); setRefresh(n => n + 1);
+      toast('比赛表现已保存'); setRefresh(n => n + 1);
     } catch (cause) { setFormError(message(cause)); }
     finally { setSaving(false); }
   }
@@ -415,7 +416,7 @@ export function FootballPage() {
         setSelected(null);
         if (isDetail) returnToMatchList();
       }
-      setRefresh(n => n + 1); setSuccess('记录已删除');
+      setRefresh(n => n + 1); toast('记录已删除');
     } catch (e) { setError(message(e)); }
     finally { setSaving(false); }
   }
@@ -456,7 +457,7 @@ export function FootballPage() {
         }
       }
       setQuickRef(null); setRefEditing(null); setRefName(''); setRefDescription(''); setRefIcon(emptyIconDraft());
-      setSuccess(refEditing ? '已更新' + (quickRef === 'team' ? '球队' : '赛事') : '已新增' + (quickRef === 'team' ? '球队' : '赛事'));
+      toast(refEditing ? '已更新' + (quickRef === 'team' ? '球队' : '赛事') : '已新增' + (quickRef === 'team' ? '球队' : '赛事'));
     } catch (e) { setFormError(message(e)); }
     finally { setSaving(false); }
   }
@@ -481,7 +482,7 @@ export function FootballPage() {
       } else {
         selectPerson(created.id);
       }
-      setNewPlayerName(''); setPlayerDialog(false); setSuccess('球员已创建');
+      setNewPlayerName(''); setPlayerDialog(false); toast('球员已创建');
     } catch (cause) { setFormError(message(cause)); }
     finally { setSaving(false); }
   }
@@ -504,7 +505,7 @@ export function FootballPage() {
       });
       if (kind === 'team') setTeams(prev => prev.filter(item => item.id !== reference.id));
       else setCompetitions(prev => prev.filter(item => item.id !== reference.id));
-      setSuccess(name + '已删除');
+      toast(name + '已删除');
     } catch (cause) { setError(message(cause)); }
     finally { setSaving(false); }
   }
@@ -576,7 +577,6 @@ export function FootballPage() {
         </div>
       </div>
     </div>}
-    {success && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{success}</p>}
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     {!managing && schemaError && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
       比赛表现暂时无法使用，已有比赛仍可查看和编辑。请稍后重试。
