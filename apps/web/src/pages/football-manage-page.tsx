@@ -11,7 +11,6 @@ import { PageHeader } from '../components/ui/page-header';
 import { apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
 import { queryModelRecords } from '../lib/canonical-query';
-import { useModalScrollLock } from '../lib/modal-scroll';
 import { type FootballMatch, type FootballPerformance, type FootballPerson, type FootballReference, modelUrl } from './football-domain';
 import { FootballPersonPicker } from './football-person-picker';
 import { fetchUniqueFootballReferences } from './football-reference-hydration';
@@ -62,7 +61,6 @@ export function FootballManagePage() {
   const visibleTeams = teamTermSufficient
     ? (teamSearchedTerm === teamTerm ? teamSearchResults : [])
     : teams.filter(team => !teamTerm || team.name.toLocaleLowerCase().includes(teamTerm.toLocaleLowerCase()));
-  useModalScrollLock(Boolean(teamDraft || personDialogOpen));
 
   // Show actual football-used and device-recent teams, not every PersonGroup in the Space.
   useEffect(() => {
