@@ -31,15 +31,23 @@ export function App() {
             <Route path="calendar" element={<CalendarPage />} />
             <Route path="tasks" element={<TasksPage />} />
             <Route path="days" element={<DaysPage />} />
-            <Route path="activities" element={<DomainPage modelKey="activity" />} />
-            <Route path="activities/:recordId" element={<DomainPage modelKey="activity" />} />
-            <Route path="goals" element={<DomainPage modelKey="goal" />} />
-            <Route path="goals/:recordId" element={<DomainPage modelKey="goal" />} />
+            <Route path="activities" element={<DomainPage key="activity" modelKey="activity" />}>
+              <Route index element={null}/>
+              <Route path=":recordId" element={null}/>
+            </Route>
+            <Route path="goals" element={<DomainPage key="goal" modelKey="goal" />}>
+              <Route index element={null}/>
+              <Route path=":recordId" element={null}/>
+            </Route>
             <Route path="anniversaries" element={<DomainPage modelKey="anniversary" />} />
-            <Route path="habits" element={<DomainPage modelKey="habit" />} />
-            <Route path="habits/:recordId" element={<DomainPage modelKey="habit" />} />
-            <Route path="football" element={<FootballPage />} />
-            <Route path="football/:matchId" element={<FootballPage />} />
+            <Route path="habits" element={<DomainPage key="habit" modelKey="habit" />}>
+              <Route index element={null}/>
+              <Route path=":recordId" element={null}/>
+            </Route>
+            <Route path="football" element={<FootballPage />}>
+              <Route index element={null}/>
+              <Route path=":matchId" element={null}/>
+            </Route>
             <Route path="football/manage" element={<FootballManagePage />} />
             <Route path="family-health" element={<HealthPage />} />
             <Route path="inventory" element={<InventoryPage />}>
