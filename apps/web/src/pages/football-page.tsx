@@ -11,7 +11,6 @@ import { PageHeader } from '../components/ui/page-header';
 import { apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
 import { queryModelRecords } from '../lib/canonical-query';
-import { useModalScrollLock } from '../lib/modal-scroll';
 import { FootballPersonPicker } from './football-person-picker';
 import { FootballReferencePicker } from './football-reference-picker';
 import { rememberFootballReference } from './football-recent-references';
@@ -129,7 +128,6 @@ export function FootballPage() {
   const visibleMemberIds = useMemo(() => new Set(familyPeople.map(p => p.id)), [familyPeople]);
   const currentName = familyPeople.find(p => p.id === personId)?.name ?? '选择球员';
 
-  useModalScrollLock(Boolean(matchForm || performanceForm || quickRef || playerDialog));
 
   const initializedListContext = useRef('');
   useEffect(() => {
