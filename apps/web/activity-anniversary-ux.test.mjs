@@ -7,17 +7,17 @@ const title = readFileSync(new URL('./src/components/record-title-field.tsx', im
 
 test('Activity uses indexed createdAt ordering with bounded cursor pagination and server filters', () => {
   assert.match(page, /sort: \[\{ field: 'createdAt', direction: 'desc' \}\]/);
-  assert.match(page, /page: \{ limit: 40,/);
-  assert.match(page, /activityQuery\(activitySearch, activityPerson, activityStatus, cursor\)/);
-  assert.match(page, /queryModelRecords<DomainRecord>\(currentFamily\.id, 'activity'/);
+  assert.match(page, /page: \{ limit: 20,/);
+  assert.match(page, /activityQuery\(activitySearch,activityPerson,activityStatus,cursor\)/);
+  assert.match(page, /queryModelRecords<DomainRecord>\(currentFamily!\.id,'activity'/);
   assert.match(page, /field: 'attendeePersonIds', op: 'contains'/);
   assert.match(page, /field: 'status', op: 'eq'/);
-  assert.match(page, /requestGeneration\.current/);
-  assert.match(page, /加载更多活动/);
+  assert.match(page, /useCursorList<DomainRecord,string>/);
+  assert.match(page, /CursorListFooter/);
 });
 
 test('Activity list is rows rather than cards, with expandable search next to creation', () => {
-  assert.match(page, /activityFilterOpen \? <div/);
+  assert.match(page, /activityFilterOpen \? <FilterPanel/);
   assert.match(page, /搜索与筛选/);
   assert.match(page, /没有找到符合条件的活动/);
   assert.match(page, /divide-y divide-stone-100/);
