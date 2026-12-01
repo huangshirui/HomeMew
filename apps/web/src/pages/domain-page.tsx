@@ -1,8 +1,9 @@
+import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { SegmentedControl } from '../components/ui/view-switch';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { CalendarDays, Check, Clock3, Gift, Minus, Plus, RefreshCw, Search, SlidersHorizontal, Target, Trash2, X } from 'lucide-react';
+import { CalendarDays, Check, Clock3, Gift, Minus, Plus, Search, SlidersHorizontal, Target, Trash2, X } from 'lucide-react';
 import { RecordTitleField } from '../components/record-title-field';
 import { RecordLifecycleMenu, ACTIVITY_STATUS_OPTIONS, activityInitialAction, type ActivityStatus, type LifecycleStatus } from '../components/record-lifecycle-menu';
 import { useHousehold } from '../components/household-provider';
@@ -307,7 +308,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
       </Button> : null}
       {canCreate ? <Button variant="primary" onClick={newRecord}><Plus className="size-4" /> 新建{spec.title}</Button> : null}
     </PageHeader> : null}
-    {!detailMode && modelKey === 'activity' ? <SegmentedControl label="活动状态" value={activityStatus} options={ACTIVITY_STATUS_OPTIONS.map(({key,label})=>({value:key,label}))} onChange={setActivityStatus}/> : null}
+    {!detailMode&&currentFamily&&<div className="flex items-center justify-between gap-3"><div className="min-w-0">{!detailMode && modelKey === 'activity' ? <SegmentedControl label="活动状态" value={activityStatus} options={ACTIVITY_STATUS_OPTIONS.map(({key,label})=>({value:key,label}))} onChange={setActivityStatus}/> : null}{!detailMode && (modelKey === 'goal' || modelKey === 'habit') ? <SegmentedControl label="记录状态" value={statusFilter} options={(['active','paused',...(modelKey === 'goal' ? ['achieved','abandoned'] : ['ended'])] as Status[]).map(key=>({value:key,label:statusText[key]}))} onChange={setStatusFilter}/> : null}</div><RefreshButton loading={loading||activityLoadingMore} disabled={busy||!!draft} onRefresh={()=>setRefresh(v=>v+1)}/></div>}
     {!detailMode && modelKey === 'activity' && activityFilterOpen ? <div className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
       <label className={field}>搜索活动
         <span className="relative block"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-stone-400" />
@@ -322,7 +323,6 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
       <p className="text-xs text-stone-500 sm:self-end">“当前”包含尚未排期、或日期范围覆盖今天的活动；需要明确结束时可切换“已结束”查看历史。</p>
       {activityFiltersActive ? <button type="button" className="w-fit text-xs text-emerald-700 hover:underline" onClick={() => { setActivitySearchInput(''); setActivitySearch(''); setActivityPerson(''); setActivityStatus('active'); }}>清除筛选</button> : null}
     </div> : null}
-    {!detailMode && (modelKey === 'goal' || modelKey === 'habit') ? <SegmentedControl label="记录状态" value={statusFilter} options={(['active','paused',...(modelKey === 'goal' ? ['achieved','abandoned'] : ['ended'])] as Status[]).map(key=>({value:key,label:statusText[key]}))} onChange={setStatusFilter}/> : null}
     {error ? <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
     {detailMode ? !currentFamily ? <Card className="p-6 text-sm text-stone-500">请先选择家庭。</Card>
       : detailLoading ? <Card className="p-6 text-sm text-stone-500">正在加载详情…</Card>
@@ -413,10 +413,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
           </div>
         </Card>)}
       </div>}
-    {!detailMode ? <div className="flex items-center justify-between gap-3">
-      {modelKey === 'activity' && activityCursor ? <Button variant="secondary" disabled={activityLoadingMore || loading} onClick={() => void moreActivities()}>{activityLoadingMore ? '正在加载…' : '加载更多活动'}</Button> : <span />}
-      <Button variant="ghost" disabled={loading || activityLoadingMore} onClick={() => setRefresh(v => v + 1)}><RefreshCw className="size-4" /> 刷新</Button>
-    </div> : null}
+    {!detailMode&&modelKey==='activity'&&activityCursor?<div className="flex justify-center"><Button variant="secondary" disabled={activityLoadingMore||loading} onClick={()=>void moreActivities()}>{activityLoadingMore?'正在加载…':'加载更多活动'}</Button></div>:null}
     {draft && currentFamily ? <FormDrawer title={(editing?'编辑':'新建')+spec.title} busy={busy} onClose={()=>setDraft(null)} onSubmit={save} footer={<div className="flex flex-wrap items-center justify-end gap-2">
           {editing && canManage(editing) ? <Button type="button" variant="ghost" disabled={busy} onClick={() => void remove(editing)}><Trash2 className="size-4" /> 删除</Button> : null}
           <Button type="button" variant="secondary" disabled={busy} onClick={() => setDraft(null)}>取消</Button>
