@@ -1,7 +1,9 @@
+import { isAuthorityError } from '../lib/list-authority';
+import { RecordHeading } from './ui/record-presentation';
 import { Tabs } from './ui/view-switch';
 import { RefreshButton } from './ui/refresh-button';
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { ArrowUpRight, CalendarClock, CalendarDays, CheckSquare, Link2, Pencil, Plus, Search, Trash2, Users, X } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, CalendarDays, CheckSquare, Link2, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { useHousehold } from './household-provider';
 import { eventPayload, defaultDraft, EventEditor, type EventDraft } from '../pages/calendar-page';
@@ -169,6 +171,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
   const [eventDraft, setEventDraft] = useState<EventDraft | null>(null);
   const [taskDraft, setTaskDraft] = useState<TaskDraft | null>(null);
   const [outgoing, setOutgoing] = useState<Relation[]>([]);
+  const relationGeneration=useRef(0),relationBusy=useRef(false);
   const [incoming, setIncoming] = useState<Relation[]>([]);
   const [outCursor, setOutCursor] = useState<string | null>(null);
   const [inCursor, setInCursor] = useState<string | null>(null);
@@ -198,23 +201,24 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
     const params = new URLSearchParams({
       [direction === 'source' ? 'sourceModelKey' : 'targetModelKey']: modelKey,
       [direction === 'source' ? 'sourceRecordId' : 'targetRecordId']: record.id,
-      predicate: 'relates_to', hydrate: direction === 'source' ? 'target' : 'source', limit: '50',
+      predicate: 'relates_to', hydrate: direction === 'source' ? 'target' : 'source', limit: '20',
     });
     if (cursor) params.set('cursor', cursor);
     return apiRequest<Page<Relation>>(`${relationsUrl}?${params}`);
   }, [relationsUrl, modelKey, record.id]);
 
   const refreshRelations = useCallback(async () => {
-    setLoading(true); setError('');
-    try {
-      const [from, to] = await Promise.all([queryRelations('source', null), queryRelations('target', null)]);
-      setOutgoing(from.items); setOutCursor(from.nextCursor);
-      setIncoming(to.items); setInCursor(to.nextCursor);
-    } catch (cause) { setError(explain(cause)); }
-    finally { setLoading(false); }
-  }, [queryRelations]);
+    const g=++relationGeneration.current;relationBusy.current=true;
+    setLoading(true);setError('');
+    try{
+      const [from,to]=await Promise.all([queryRelations('source',null),queryRelations('target',null)]);
+      if(g!==relationGeneration.current)return;
+      setOutgoing(from.items);setOutCursor(from.nextCursor);setIncoming(to.items);setInCursor(to.nextCursor);
+    }catch(cause){if(g===relationGeneration.current){if(isAuthorityError(cause)){setOutgoing([]);setIncoming([]);setOutCursor(null);setInCursor(null);setCountdowns({});}setError(explain(cause));}}
+    finally{if(g===relationGeneration.current){relationBusy.current=false;setLoading(false);}}
+  },[queryRelations]);
 
-  useEffect(() => { void refreshRelations(); }, [refreshRelations]);
+  useEffect(()=>{setOutgoing([]);setIncoming([]);setOutCursor(null);setInCursor(null);setCountdowns({});void refreshRelations();return()=>{relationGeneration.current++;relationBusy.current=false;};},[refreshRelations]);
 
   useEffect(() => {
     let cancelled = false;
@@ -233,16 +237,17 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
     return () => { cancelled = true; };
   }, [outgoing, spaceId]);
 
-  async function moreRelations(direction: 'source' | 'target') {
-    const cursor = direction === 'source' ? outCursor : inCursor;
-    if (!cursor || loading) return;
-    setLoading(true); setError('');
-    try {
-      const next = await queryRelations(direction, cursor);
-      if (direction === 'source') { setOutgoing(list => [...list, ...next.items]); setOutCursor(next.nextCursor); }
-      else { setIncoming(list => [...list, ...next.items]); setInCursor(next.nextCursor); }
-    } catch (cause) { setError(explain(cause)); }
-    finally { setLoading(false); }
+  async function moreRelations(direction:'source'|'target'){
+    const cursor=direction==='source'?outCursor:inCursor;
+    if(!cursor||relationBusy.current)return;
+    const g=++relationGeneration.current;relationBusy.current=true;setLoading(true);setError('');
+    try{
+      const next=await queryRelations(direction,cursor);
+      if(g!==relationGeneration.current)return;
+      const append=(list:Relation[])=>[...list,...next.items.filter(item=>!list.some(old=>old.id===item.id))];
+      if(direction==='source'){setOutgoing(append);setOutCursor(next.nextCursor);}else{setIncoming(append);setInCursor(next.nextCursor);}
+    }catch(cause){if(g===relationGeneration.current){if(isAuthorityError(cause)){setOutgoing([]);setIncoming([]);setOutCursor(null);setInCursor(null);setCountdowns({});}setError(explain(cause));}}
+    finally{if(g===relationGeneration.current){relationBusy.current=false;setLoading(false);}}
   }
 
   function clearCandidateResults() {
@@ -550,24 +555,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
       className={mode === 'modal'
         ? 'max-h-[92dvh] w-full max-w-2xl space-y-5 overflow-y-auto overscroll-contain scrollbar-overlay rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-3xl sm:p-6'
         : 'w-full space-y-5 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-stone-200 sm:p-6'}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="break-words text-xl font-semibold text-stone-900">{record.name}</h2>
-            {status ? <span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs text-stone-600" aria-label={`当前状态：${statusText[status]}`}>{statusText[status]}</span> : null}
-          </div>
-          {modelKey === 'activity' ? <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-stone-500">
-            <span className="inline-flex items-center gap-1.5"><CalendarDays className="size-4" />
-              {record.startDate || record.endDate ? `${record.startDate || '开始日期待定'} → ${record.endDate || '结束日期待定'}` : '活动日期待定'}</span>
-            {participants ? <span className="inline-flex items-center gap-1.5"><Users className="size-4" /> {participants}</span> : null}
-          </div> : null}
-        </div>
-        {writable && onEdit && modelKey === 'activity' ? <Button variant="secondary" onClick={onEdit}><Pencil className="size-4" /> 编辑活动</Button> : null}
-        {writable && status && onLifecycleAction ?
-          <RecordLifecycleMenu model={modelKey} status={status} recordName={record.name}
-            disabled={lifecycleBusy} onAction={onLifecycleAction} onEdit={modelKey === 'activity' ? undefined : onEdit} /> : null}
-        {mode === 'modal' ? <Button variant="ghost" size="icon" aria-label="关闭" onClick={onClose} disabled={working}><X className="size-4" /></Button> : null}
-      </div>
+      <RecordHeading title={record.name} meta={<>{status?<span aria-label={`当前状态：${statusText[status]}`}>{statusText[status]}</span>:null}{modelKey==='activity'?<div className="mt-1 flex flex-wrap gap-x-4 gap-y-1"><span className="inline-flex items-center gap-1.5"><CalendarDays className="size-4"/>{record.startDate||record.endDate?`${record.startDate||'开始日期待定'} → ${record.endDate||'结束日期待定'}`:'活动日期待定'}</span>{participants?<span className="inline-flex items-center gap-1.5"><Users className="size-4"/>{participants}</span>:null}</div>:null}</>} actions={<>{writable&&onEdit?<Button variant="primary" disabled={lifecycleBusy||working} onClick={onEdit}>{modelKey==='activity'?'编辑活动':'编辑'}</Button>:null}{writable&&status&&onLifecycleAction?<RecordLifecycleMenu model={modelKey} status={status} recordName={record.name} disabled={lifecycleBusy||working} onAction={onLifecycleAction}/>:null}{mode==='modal'?<Button variant="ghost" size="icon" aria-label="关闭" onClick={onClose} disabled={working}><X className="size-4"/></Button>:null}</>}/>
       {record.description ? (modelKey === 'activity'
         ? <CollapsibleDescription key={record.id} description={record.description} />
         : <p className="whitespace-pre-wrap text-sm text-stone-600">{record.description}</p>) : null}
@@ -616,7 +604,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
             <Button variant="secondary" onClick={openPicker}><Link2 className="size-4" /> 添加已有内容</Button>
           </div> : null}</div>
         {loading && !outgoing.length ? <p className="text-sm text-stone-500">正在加载…</p> : null}
-        {!filteredEdges.length && !loading ? <p className="text-sm text-stone-500">{tab === 'events' ? '还没有关联日程，可以使用上面的“新建日程”。' : tab === 'tasks' ? '还没有关联待办，可以使用上面的“新建待办”。' : '还没有相关安排，从上面的快捷按钮开始添加吧。'}</p> : listing(filteredEdges, true, mode === 'page' && modelKey === 'activity' && tab === 'overview')}
+        {!filteredEdges.length && !loading && !error ? <p className="text-sm text-stone-500">{outCursor?'当前已加载范围内暂无匹配内容，可继续加载。':tab === 'events' ? '还没有关联日程，可以使用上面的“新建日程”。' : tab === 'tasks' ? '还没有关联待办，可以使用上面的“新建待办”。' : '还没有相关安排，从上面的快捷按钮开始添加吧。'}</p> : listing(filteredEdges, true, mode === 'page' && modelKey === 'activity' && tab === 'overview')}
         {outCursor ? <Button variant="ghost" disabled={loading} onClick={() => void moreRelations('source')}>加载更多关联</Button> : null}
       </section>
 

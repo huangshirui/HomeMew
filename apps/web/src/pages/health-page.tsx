@@ -1,3 +1,4 @@
+import { RecordActionMenu } from '../components/ui/record-action-menu';
 import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { FileUploadField } from '../components/ui/file-upload-field';
@@ -6,7 +7,7 @@ import { ListState } from '../components/ui/list-state';
 import { isAuthorityError } from '../lib/list-authority';
 import { Tabs } from '../components/ui/view-switch';
 import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Activity, ChevronRight, FileText, HeartPulse, Ruler, Scale, Plus, Settings2, CalendarDays, Stethoscope, Upload, X, Ellipsis } from 'lucide-react';
+import { Activity, ChevronRight, FileText, HeartPulse, Ruler, Scale, Plus, Settings2, CalendarDays, Stethoscope, Upload, X } from 'lucide-react';
 import { PageHeader } from '../components/ui/page-header';
 import { DocumentPreview } from '../components/ui/document-preview';
 import { MemberAvatar } from '../components/app-shell';
@@ -81,9 +82,7 @@ type MetricList=ReturnType<typeof useHealthList<HealthMetric>>;
 function modelAccess(models:HealthRuntimeModel[],model:HealthModel,access:'read'|'write') {return models.some(m=>m.key===model&&m.access.includes(access));}
 function Empty({children}:{children:ReactNode}) {return <div className="rounded-xl bg-stone-50 px-4 py-6 text-center text-sm text-stone-500">{children}</div>;}
 function RecordMenu({edit,remove,disabled}:{edit:()=>void;remove:()=>void;disabled:boolean}) {
-  const [open,setOpen]=useState(false);const root=useRef<HTMLDivElement>(null);
-  useEffect(()=>{if(!open)return;const outside=(e:PointerEvent)=>{if(!root.current?.contains(e.target as Node))setOpen(false);};const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};},[open]);
-  return <div ref={root} className="relative shrink-0"><button type="button" aria-label="更多操作" aria-expanded={open} className="rounded-lg p-2 text-stone-500 hover:bg-stone-100" disabled={disabled} onClick={()=>setOpen(v=>!v)}><Ellipsis className="size-5"/></button>{open?<div className="absolute right-0 z-10 w-28 rounded-xl border border-stone-200 bg-white p-1 shadow-lg"><button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-stone-50" onClick={()=>{setOpen(false);edit();}}>编辑</button><button className="block w-full rounded-lg px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50" onClick={()=>{setOpen(false);remove();}}>删除</button></div>:null}</div>;
+  return <RecordActionMenu disabled={disabled} actions={[{key:'edit',label:'编辑',run:edit},{key:'delete',label:'删除',run:remove,danger:true}]}/>;
 }
 function ListStatus({ loading, error, empty, retry, more, cursor, moreLoading=false, moreError='' }: {
   loading: boolean; error: string; empty: boolean; retry: () => void; more?: () => void; cursor?: string | null; moreLoading?:boolean; moreError?:string;

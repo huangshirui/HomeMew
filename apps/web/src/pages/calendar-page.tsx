@@ -1,3 +1,6 @@
+import { CursorListFooter } from '../components/ui/cursor-list-footer';
+import { ListState } from '../components/ui/list-state';
+import { isAuthorityError } from '../lib/list-authority';
 import { FilterPanel } from '../components/ui/filter-panel';
 import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
@@ -278,7 +281,10 @@ export function CalendarPage() {
   const [moreLoading, setMoreLoading] = useState(false);
   const [expandedDay, setExpandedDay] = useState<string | null>(null);
   const requestGeneration = useRef(0);
-  const [events, setEvents] = useState<EventRecord[]>([]);
+  const [eventRows, setEvents] = useState<EventRecord[]>([]);
+  const [loadedQuery,setLoadedQuery]=useState('');
+  const [moreError,setMoreError]=useState('');
+  const loadingMoreRef=useRef(false);
   const [anniversaries, setAnniversaries] = useState<AnniversaryRecord[]>([]);
   const [anniversaryError, setAnniversaryError] = useState('');
   const anniversaryGeneration = useRef(0);
@@ -298,6 +304,8 @@ export function CalendarPage() {
   const gridStart = gridDays[0];
   const gridEndExclusive = addDays(gridDays[gridDays.length - 1], 1);
   const searchActive = Boolean(appliedSearch);
+  const queryKey=JSON.stringify([currentFamily?.id,currentFamily?.timezone,searchActive?appliedSearch:[gridStart,gridEndExclusive],attendeeFilter,kindFilter]);
+  const events=loadedQuery===queryKey?eventRows:[];
 
   const queryEvents = useCallback((cursor: string | null = null) => {
     if (!currentFamily) throw new Error('请先选择家庭');
@@ -320,7 +328,7 @@ export function CalendarPage() {
       ...(searchActive ? { search: { text: appliedSearch } } : {}),
       filter: { and: filters },
       sort: [{ field: 'when', direction: searchActive ? 'desc' : 'asc' }],
-      page: { limit: searchActive ? 80 : 200, ...(cursor ? { cursor } : {}) },
+      page: { limit: searchActive ? 20 : 200, ...(cursor ? { cursor } : {}) },
       context: { viewingTimezone: currentFamily.timezone },
     });
   }, [currentFamily, gridEndExclusive, gridStart, searchActive, appliedSearch, attendeeFilter, kindFilter]);
@@ -333,9 +341,10 @@ export function CalendarPage() {
       return;
     }
     setLoading(true);
-    setEvents([]);
     setError(null);
+    setMoreError('');
     setNextSearchCursor(null);
+    loadingMoreRef.current=false;
     setMoreLoading(false);
     try {
       const collected: EventRecord[] = [];
@@ -349,17 +358,18 @@ export function CalendarPage() {
       } while (cursor);
       if (generation === requestGeneration.current) {
         setEvents(collected);
+        setLoadedQuery(queryKey);
         setNextSearchCursor(searchActive ? cursor : null);
       }
     } catch (cause) {
       if (generation === requestGeneration.current) {
-        setEvents([]);
+        if(isAuthorityError(cause)){setEvents([]);setLoadedQuery('');}
         setError(messageOf(cause, '无法加载家庭日程'));
       }
     } finally {
       if (generation === requestGeneration.current) setLoading(false);
     }
-  }, [currentFamily, queryEvents, searchActive]);
+  }, [currentFamily, queryEvents, searchActive,queryKey]);
 
   useEffect(() => {
     const generation = ++anniversaryGeneration.current;
@@ -402,18 +412,19 @@ export function CalendarPage() {
   }, [loadEvents, refreshToken]);
 
   async function loadMoreSearch() {
-    if (!searchActive || !nextSearchCursor || loading || moreLoading) return;
+    if (!searchActive || !nextSearchCursor || loading || moreLoading || loadingMoreRef.current||loadedQuery!==queryKey) return;
+    loadingMoreRef.current=true;setMoreError('');
     const generation = requestGeneration.current;
     setMoreLoading(true);
     try {
       const page = await queryEvents(nextSearchCursor);
       if (generation !== requestGeneration.current) return;
-      setEvents((previous) => [...previous, ...page.items]);
+      setEvents((previous) => [...previous, ...page.items.filter(item=>!previous.some(old=>old.id===item.id))]);
       setNextSearchCursor(page.nextCursor);
     } catch (cause) {
-      if (generation === requestGeneration.current) setError(messageOf(cause, '加载更多搜索结果失败'));
+      if(generation===requestGeneration.current){if(isAuthorityError(cause)){setEvents([]);setLoadedQuery('');setNextSearchCursor(null);setError(messageOf(cause,'无法加载家庭日程'));}else setMoreError(messageOf(cause,'加载更多搜索结果失败'));}
     } finally {
-      if (generation === requestGeneration.current) setMoreLoading(false);
+      if (generation === requestGeneration.current) {loadingMoreRef.current=false;setMoreLoading(false);}
     }
   }
 
@@ -675,7 +686,7 @@ export function CalendarPage() {
       {anniversaryError ? <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900" role="alert">
         纪念日未能同步：{anniversaryError}
       </div> : null}
-      {error ? <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-100" role="alert">{error}</div> : null}
+      {error&&!searchActive ? <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-100" role="alert">{error}</div> : null}
 
       {searchActive ? (
         <section className="space-y-3" aria-label="家庭日程搜索结果">
@@ -686,7 +697,8 @@ export function CalendarPage() {
             </div>
             <div className="flex shrink-0 items-center gap-1"><Button variant="ghost" onClick={clearSearch}>返回日历</Button><RefreshButton loading={loading} disabled={moreLoading} onRefresh={()=>setRefreshToken(v=>v+1)}/></div>
           </div>
-          {loading ? <Card className="p-8 text-center text-sm text-stone-500">正在搜索日程…</Card> : events.length ? (
+          <ListState loading={loading&&!events.length} error={error??''} retry={()=>setRefreshToken(v=>v+1)} label="日程"/>
+          {events.length ? (
             <Card className="divide-y divide-stone-100 overflow-hidden">
               {events.map((event) => {
                 const span = eventSpan(event, currentFamily.timezone);
@@ -703,14 +715,8 @@ export function CalendarPage() {
                 );
               })}
             </Card>
-          ) : <Card className="p-8 text-center text-sm text-stone-500">没有找到匹配的日程，试试其他关键词或筛选条件。</Card>}
-          {nextSearchCursor ? (
-            <div className="text-center">
-              <Button variant="secondary" disabled={moreLoading || loading} onClick={() => void loadMoreSearch()}>
-                {moreLoading ? '正在加载…' : '加载更多结果'}
-              </Button>
-            </div>
-          ) : null}
+          ) : !loading&&!error&&loadedQuery===queryKey?<Card className="p-8 text-center text-sm text-stone-500">没有找到匹配的日程，试试其他关键词或筛选条件。</Card>:null}
+          <CursorListFooter loaded={loadedQuery===queryKey&&!error&&(events.length>0||nextSearchCursor!==null)} hasMore={nextSearchCursor!==null} loading={moreLoading} error={moreError} enabled={!loading&&!saving&&!draft} onMore={()=>void loadMoreSearch()} endLabel="已显示全部结果"/>
         </section>
       ) : (
         <>
