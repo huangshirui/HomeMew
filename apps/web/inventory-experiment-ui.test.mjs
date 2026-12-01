@@ -86,7 +86,9 @@ test('inventory inherits HomeMew mobile header and on-demand filters',()=>{
   assert.match(page, /variant="ghost" disabled=\{loading\|\|list.loading\|\|list.more\|\|busy\|\|taskBusy\|\|!!draft\}/);
 });
 test('inventory, Content and encrypted editors share responsive host modal',()=>{
-  const modal=read('./src/components/ui/record-editor-modal.tsx');
+  const wrapper=read('./src/components/ui/record-editor-modal.tsx');
+  assert.match(wrapper,/<FormDrawer/);
+  const modal=read('./src/components/ui/form-drawer.tsx');
   for(const source of [page,content,encrypted]){
     assert.match(source, /<RecordEditorModal/);
     assert.doesNotMatch(source, /<form className=/);
@@ -94,8 +96,8 @@ test('inventory, Content and encrypted editors share responsive host modal',()=>
   assert.match(modal,/useModalScrollLock\(\)/);
   assert.match(modal,/showScrollbarWhileScrolling/);
   assert.match(modal,/role="dialog" aria-modal="true"/);
-  assert.match(modal,/items-end.*sm:items-center/);
-  assert.match(modal,/max-h-\[90dvh\]/);
+  assert.match(modal,/items-end.*lg:justify-end/);
+  assert.match(modal,/max-h-\[94dvh\]/);
   assert.match(modal,/safe-area-inset-bottom/);
   assert.match(encrypted,/if\(!crypto.unlocking\)setUnlockOpen\(false\)/);
 });
@@ -124,7 +126,7 @@ test('object editor coordinates profile fields and acknowledged partial commits'
   assert.match(page,/setPartial\(true\);setDraft\(\{\.\.\.d,row:item/);
   assert.match(page,/fieldset disabled=\{partial\}/);
   assert.match(page,/setUncertain\(true\)/);
-  assert.match(page,/submitDisabled=\{!canEdit\|\|uncertain\|\|crypto.unlocking\}/);
+  assert.match(page,/submitDisabled=\{!canEdit\|\|uncertain\|\|crypto.unlocking\|\|secretLoading\}/);
   assert.match(page,/window.crypto.randomUUID\(\)/);
   assert.match(page,/uploadEncryptedDocument\(crypto,space,encrypted,file,pd.row\?\.id\)/);
   assert.doesNotMatch(page,/添加档案|请先创建基本档案/);

@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, FileText, Link as LinkIcon, Download, Pencil, P
 import { useToast } from './ui/toast';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
+import { FileUploadField } from './ui/file-upload-field';
 import { RecordEditorModal } from './ui/record-editor-modal';
 import { apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
@@ -103,7 +104,7 @@ function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=fal
     {editing&&writable&&<><p className="text-xs text-stone-500">此处内容不加密，请勿录入敏感信息。</p><Button disabled={busy||loading||!!draft||!!error} onClick={()=>{setError('');setDraft(blank());}}><Plus className="size-4"/>添加内容</Button></>}
     </>}
     {draft&&<RecordEditorModal title={draft.entry?'编辑补充内容':'添加补充内容'} busy={busy} onClose={()=>{setDraft(null);setError('');}} onSubmit={save} error={error} submitDisabled={loading||!writable}><label className={label}>类型<select className={field} disabled={!!draft.entry||busy} value={draft.type} onChange={e=>setDraft({...draft,type:e.target.value as Entry['type'],text:'',file:null})}><option value="text">文字</option><option value="link">链接</option><option value="file">文件 / 图片</option></select></label><label className={label}>标题<input className={field} maxLength={160} value={draft.title} disabled={busy} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
-    {draft.type==='file'?<label className={label}>文件<input className={field+' py-2'} type="file" disabled={busy} onChange={e=>setDraft({...draft,file:e.target.files?.[0]??null})}/></label>:<label className={label}>{draft.type==='link'?'链接地址':'内容'}<textarea className="min-h-20 w-full rounded-xl border border-stone-200 p-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" maxLength={draft.type==='link'?2048:20000} disabled={busy} value={draft.text} onChange={e=>setDraft({...draft,text:e.target.value})}/></label>}
+    {draft.type==='file'?<div className="space-y-2"><p className={label}>文件</p>{draft.entry&&typeof draft.entry.value!=='string'&&'name' in draft.entry.value&&<p className="text-xs text-stone-500">当前文件：{draft.entry.value.name}（不选新文件则保留）</p>}<FileUploadField label="选择补充内容文件" files={draft.file?[draft.file]:[]} disabled={busy} onChange={files=>setDraft({...draft,file:files[0]??null})}/></div>:<label className={label}>{draft.type==='link'?'链接地址':'内容'}<textarea className="min-h-20 w-full rounded-xl border border-stone-200 p-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" maxLength={draft.type==='link'?2048:20000} disabled={busy} value={draft.text} onChange={e=>setDraft({...draft,text:e.target.value})}/></label>}
     </RecordEditorModal>}
   </Card>;
 }

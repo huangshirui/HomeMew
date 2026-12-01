@@ -1,3 +1,5 @@
+import { FormDrawer } from '../components/ui/form-drawer';
+import { FileUploadField } from '../components/ui/file-upload-field';
 import { Tabs } from '../components/ui/view-switch';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Activity, ChevronRight, FileText, HeartPulse, Ruler, Scale, Plus, Settings2, RefreshCw, CalendarDays, Stethoscope, Upload, X, Ellipsis } from 'lucide-react';
@@ -110,35 +112,29 @@ function MeasurementDialog({ spaceId, personId, metric, record, timezone, close,
       saved();
     } catch (cause) { setError(message(cause)); } finally { setBusy(false); }
   }
-  return <Dialog title={record ? '编辑测量' : '记录 · ' + metric.name} close={close} busy={busy}>
-    <form onSubmit={submit} className="space-y-3">
+  return <FormDrawer title={record ? '编辑测量' : '记录 · ' + metric.name} onClose={close} busy={busy} onSubmit={submit} footer={<div className="flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={close}>取消</button><button className={primary} disabled={busy} type="submit">{busy ? '保存中…' : '保存'}</button></div>}>
       <label className="block text-sm">日期<input required type="date" className={control} value={date} onChange={e => setDate(e.target.value)} /></label>
       <label className="block text-sm">测量值{metric.valueType === 'boolean' ? <select required className={control} value={value} onChange={e => setValue(e.target.value)}><option value="">请选择</option><option value="true">是</option><option value="false">否</option></select> : <input required type={metric.valueType === 'number' ? 'number' : 'text'} step="any" className={control} value={value} onChange={e => setValue(e.target.value)} />}</label>
       <label className="block text-sm">单位<input className={control} value={unit} onChange={e => setUnit(e.target.value)} /></label>
       <label className="block text-sm">备注<textarea className={control} value={notes} onChange={e => setNotes(e.target.value)} /></label>
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
-      <button className={primary} disabled={busy} type="submit">{busy ? '保存中…' : '保存'}</button>
-    </form>
-  </Dialog>;
+    </FormDrawer>;
 }
 function MetricDialog({ spaceId, record, close, saved }: { spaceId: string; record?: HealthMetric; close: () => void; saved: () => void }) {
   const [name, setName] = useState(record?.name ?? ''); const [unit, setUnit] = useState(record?.defaultUnit ?? ''); const [type, setType] = useState<HealthMetric['valueType']>(record?.valueType ?? 'number');
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  return <Dialog title={record ? "编辑家庭健康指标" : "添加家庭健康指标"} close={close} busy={busy}>
-    <form className="space-y-3" onSubmit={async e => {
+  return <FormDrawer title={record ? "编辑家庭健康指标" : "添加家庭健康指标"} onClose={close} busy={busy} onSubmit={async e => {
       e.preventDefault(); if (busy || !name.trim()) return; setBusy(true); setError('');
       try { await checkMetricName(spaceId,name.trim(),record?.id); await saveHealthRecord(spaceId, 'health_metric', record ? {name:name.trim()} : { name: name.trim(), valueType: type, defaultUnit: unit.trim() || null },record); saved(); }
       catch (cause) { setError(cause instanceof ApiError ? message(cause) : cause instanceof Error && ['已存在同名指标，请复用。','同名指标检查未完成，请缩小搜索范围。'].includes(cause.message) ? cause.message : message(cause)); } finally { setBusy(false); }
-    }}>
+    }} footer={<div className="flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={close}>取消</button><button type="submit" className={primary} disabled={busy}>保存指标</button></div>}>
       {!record ? <label className="block text-sm">常用指标<select className={control} value="" onChange={e => { const [n,u] = e.target.value.split('|'); if(n) { setName(n); setUnit(u); setType('number'); } }}><option value="">选择预设或自定义</option>{['身高|cm','体重|kg','体温|°C','收缩压|mmHg','舒张压|mmHg','心率|次/分','血氧|%','左眼裸眼视力|','右眼裸眼视力|','体脂率|%','骨骼肌量|kg'].map(p => <option key={p} value={p}>{p.split('|')[0]}</option>)}</select></label> : null}
       <label className="block text-sm">名称<input required maxLength={160} className={control} value={name} onChange={e => setName(e.target.value)} /></label>
       <label className="block text-sm">值类型<select disabled={!!record} className={control} value={type} onChange={e => setType(e.target.value as HealthMetric['valueType'])}><option value="number">数值</option><option value="text">文本</option><option value="boolean">是/否</option></select></label>
       <label className="block text-sm">默认单位<input disabled={!!record} className={control} value={unit} onChange={e => setUnit(e.target.value)} /></label>
       <p className="text-xs text-stone-500">{record ? '指标由整个家庭共享。为保护已有测量，暂只允许修改名称；类型和单位保持不变。' : '指标定义由整个家庭共享，请勿重复添加已有指标。'}</p>
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
-      <button type="submit" className={primary} disabled={busy}>保存指标</button>
-    </form>
-  </Dialog>;
+    </FormDrawer>;
 }
 function Trend({ rows }: { rows: HealthObservation[] }) {
   const points = rows.filter(r => typeof r.valueNumber === 'number' && Number.isFinite(r.valueNumber) && Number.isFinite(Date.parse(r.observedDate))).slice().sort((a,b) => a.observedDate.localeCompare(b.observedDate));
@@ -184,8 +180,7 @@ function GrowthDialog({ spaceId, personId, height, weight, timezone, close, save
 }) {
   const [date, setDate] = useState(familyToday(timezone));
   const [h, setH] = useState(''); const [w, setW] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  return <Dialog title="记录身高体重" close={close} busy={busy}>
-    <form className="space-y-3" onSubmit={async e => {
+  return <FormDrawer title="记录身高体重" onClose={close} busy={busy} onSubmit={async e => {
       e.preventDefault(); if (busy) return; setBusy(true); setError('');
       try {
         const payloads = [[height, h], [weight, w]] as const;
@@ -194,15 +189,13 @@ function GrowthDialog({ spaceId, personId, height, weight, timezone, close, save
         await saveHealthBatch(spaceId, selected.map(([metric,value]) => measurementPayload(personId, metric, date, value, metric.defaultUnit ?? '', '')));
         saved();
       } catch (cause) { setError(message(cause)); } finally { setBusy(false); }
-    }}>
+    }} footer={<div className="flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={close}>取消</button><button className={primary} disabled={busy} type="submit">保存</button></div>}>
       <label className="block text-sm">测量日期<input type="date" required className={control} value={date} onChange={e => setDate(e.target.value)} /></label>
       <label className="block text-sm">身高（cm）<input type="number" min="0.01" step="any" className={control} value={h} onChange={e => setH(e.target.value)} /></label>
       <label className="block text-sm">体重（kg）<input type="number" min="0.01" step="any" className={control} value={w} onChange={e => setW(e.target.value)} /></label>
       <p className="text-xs text-stone-500">可以只填一项；两项同时填写会一起保存。</p>
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
-      <button className={primary} disabled={busy} type="submit">保存</button>
-    </form>
-  </Dialog>;
+    </FormDrawer>;
 }
 function Metrics({spaceId,personId,timezone,metrics,selected,setSelected,canMeasure,canManage}:{spaceId:string;personId:string;timezone:string;metrics:MetricList;selected:string;setSelected:(id:string)=>void;canMeasure:boolean;canManage:boolean}) {
   const [managing,setManaging]=useState(false),[adding,setAdding]=useState(false),[editingMetric,setEditingMetric]=useState<HealthMetric|null>(null),[growth,setGrowth]=useState(false),[revision,setRevision]=useState(0);
@@ -229,21 +222,18 @@ function EventDialog({ spaceId, personId, timezone, record, schema, close, saved
   const [date, setDate] = useState(record?.when?.kind === 'date' ? record.when.start : familyToday(timezone));
   const [location, setLocation] = useState(record?.location?.name ?? ''); const [description, setDescription] = useState(record?.description ?? '');
   const [busy,setBusy]=useState(false);const [error,setError]=useState('');
-  return <Dialog title={record ? '编辑健康事件' : '记录健康事件'} close={close} busy={busy}>
-    <form className="space-y-3" onSubmit={async e => {
+  return <FormDrawer title={record ? '编辑健康事件' : '记录健康事件'} onClose={close} busy={busy} onSubmit={async e => {
       e.preventDefault(); if(busy || !types.includes(type)) return; setBusy(true); setError('');
       try { await saveHealthRecord(spaceId, 'health_event', eventPayload(personId, summary, type, date, location, description, record), record); saved(); }
       catch(cause) { setError(message(cause)); } finally { setBusy(false); }
-    }}>
+    }} footer={<div className="flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={close}>取消</button><button className={primary} disabled={busy || !types.includes(type)} type="submit">保存</button></div>}>
       <label className="block text-sm">标题<input required className={control} value={summary} onChange={e => setSummary(e.target.value)} /></label>
       <label className="block text-sm">类型<select required className={control} value={type} onChange={e => setType(e.target.value)}><option value="">请选择</option>{types.map(t => <option key={t} value={t}>{eventLabels[t] ?? t}</option>)}</select></label>
       {record?.when?.kind === 'instant' ? <p className="text-xs text-stone-500">保留已有精确时间：{new Date(record.when.start).toLocaleString('zh-CN', { timeZone: timezone })}</p> : <label className="block text-sm">日期<input required type="date" className={control} value={date} onChange={e => setDate(e.target.value)} /></label>}
       <label className="block text-sm">地点/机构<input className={control} value={location} onChange={e => setLocation(e.target.value)} /></label>
       <label className="block text-sm">说明<textarea className={control} value={description} onChange={e => setDescription(e.target.value)} /></label>
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
-      <button className={primary} disabled={busy || !types.includes(type)} type="submit">保存</button>
-    </form>
-  </Dialog>;
+    </FormDrawer>;
 }
 function eventDate(r:HealthEvent,timezone:string) {
   if(r.when?.kind!=='instant')return r.when?.start??'';
@@ -275,8 +265,7 @@ function DocumentDialog({ spaceId, personId, timezone, record, schema, close, sa
   const events=useHealthList<HealthEvent>(spaceId,'health_event',personId,undefined,timezone,{limit:20},chooseEvent);
   const [file,setFile] = useState<File | null>(null); const [shared,setShared] = useState(false);
   const [busy,setBusy]=useState(false);const [error,setError]=useState('');
-  return <Dialog title={record?'编辑档案':'上传健康档案'} close={close} busy={busy}>
-    <form className="space-y-3" onSubmit={async e=>{
+  return <FormDrawer title={record?'编辑档案':'上传健康档案'} onClose={close} busy={busy} onSubmit={async e=>{
       e.preventDefault(); if(busy || !title.trim() || !types.includes(type) || (!record && (!file || !shared)))return;
       setBusy(true);setError('');
       try {
@@ -293,7 +282,7 @@ function DocumentDialog({ spaceId, personId, timezone, record, schema, close, sa
         }
         saved();
       } catch(cause){setError(message(cause));} finally{setBusy(false);}
-    }}>
+    }} footer={<div className="flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={close}>取消</button><button type="submit" className={primary} disabled={busy||!types.includes(type)||(!record&&(!file||!shared))}>{busy?'保存中…':'保存'}</button></div>}>
       <label className="block text-sm">名称<input required maxLength={200} className={control} value={title} onChange={e=>setTitle(e.target.value)}/></label>
       <label className="block text-sm">类型<select required className={control} value={type} onChange={e=>setType(e.target.value)}><option value="">请选择</option>{types.map(t=><option key={t} value={t}>{documentLabels[t]??t}</option>)}</select></label>
       <label className="block text-sm">报告日期<input type="date" className={control} value={date} onChange={e=>setDate(e.target.value)}/></label>
@@ -303,12 +292,10 @@ function DocumentDialog({ spaceId, personId, timezone, record, schema, close, sa
       {chooseEvent?<><label className="block text-sm">选择事件<select className={control} value={eventId} onChange={e=>setEventId(e.target.value)}><option value="">不关联</option>{eventId&&!events.items.some(e=>e.id===eventId)?<option value={eventId}>保留已有事件</option>:null}{events.items.map(e=><option key={e.id} value={e.id}>{e.summary} · {e.when?.start.slice(0,10)}</option>)}</select></label>
       {events.cursor&&!events.loading&&!events.error?<button type="button" className={button} onClick={()=>void events.more()}>加载更多事件</button>:null}
       {events.error?<p className="text-xs text-stone-500">健康事件暂不可读取，可保留已有关系。</p>:null}</>:null}
-      {!record ? <><label className="block text-sm">附件（PDF 或图片，最大 15 MB）<input required type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" className={control} onChange={e=>{const f=e.target.files?.[0]??null;setFile(f);if(f&&!title.trim())setTitle(f.name.replace(/\.[^.]+$/u,''));}}/></label>
+      {!record ? <><div className="space-y-2"><p className="text-sm">附件（PDF 或图片）</p><FileUploadField label="选择健康档案" files={file?[file]:[]} accept=".pdf,.png,.jpg,.jpeg,.webp" maxBytes={15*1024*1024} disabled={busy} onChange={files=>{const f=files[0]??null;setFile(f);if(f&&!title.trim())setTitle(f.name.replace(/\.[^.]+$/u,''));}}/></div>
       <label className="flex gap-2 text-sm"><input type="checkbox" required checked={shared} onChange={e=>setShared(e.target.checked)}/>确认该档案适合在当前家庭共享</label></> : <p className="text-xs text-stone-500">已有附件不随资料信息编辑而替换。</p>}
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p>:null}
-      <button type="submit" className={primary} disabled={busy||!types.includes(type)||(!record&&(!file||!shared))}>{busy?'保存中…':'保存'}</button>
-    </form>
-  </Dialog>;
+    </FormDrawer>;
 }
 function Documents({spaceId,personId,timezone,writable,schema}:{spaceId:string;personId:string;timezone:string;writable:boolean;schema:HealthRuntimeModel}) {
   const [filter,setFilter]=useState('');

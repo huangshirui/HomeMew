@@ -1,3 +1,4 @@
+import { FormDrawer } from '../components/ui/form-drawer';
 import { Tabs } from '../components/ui/view-switch';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -10,7 +11,6 @@ import { PageHeader } from '../components/ui/page-header';
 import { apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
 import { queryModelRecords } from '../lib/canonical-query';
-import { useModalScrollLock } from '../lib/modal-scroll';
 import { FootballPersonPicker } from './football-person-picker';
 import { FootballReferencePicker } from './football-reference-picker';
 import { rememberFootballReference } from './football-recent-references';
@@ -128,7 +128,6 @@ export function FootballPage() {
   const visibleMemberIds = useMemo(() => new Set(familyPeople.map(p => p.id)), [familyPeople]);
   const currentName = familyPeople.find(p => p.id === personId)?.name ?? '选择球员';
 
-  useModalScrollLock(Boolean(matchForm || performanceForm || quickRef || playerDialog));
 
   const initializedListContext = useRef('');
   useEffect(() => {
@@ -793,15 +792,11 @@ export function FootballPage() {
               playerId={personId} playerName={currentName}/>}
       </>}
     </>}
-    {matchForm && spaceId && <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/40 sm:items-center sm:p-6">
-      <form role="dialog" aria-modal="true" aria-label={matchEditing?'编辑比赛':'新增比赛'}
-        onSubmit={saveMatch} className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white sm:max-h-[86dvh] sm:rounded-3xl">
-        <div className="flex shrink-0 items-center justify-between border-b border-stone-100 px-5 py-4">
-          <h2 className="font-semibold">{matchEditing?'编辑':'新建'}比赛</h2>
-          <Button variant="ghost" type="button" disabled={saving} onClick={()=>setMatchForm(null)}><X className="size-4"/></Button>
-        </div>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
-          <div className="grid grid-cols-2 gap-3">
+    {matchForm && spaceId && <FormDrawer title={matchEditing?'编辑比赛':'新建比赛'} busy={saving} onClose={()=>setMatchForm(null)} onSubmit={saveMatch} footer={<div className="flex flex-wrap items-center justify-end gap-2">
+          <Button type="button" variant="secondary" disabled={saving} onClick={()=>setMatchForm(null)}>取消</Button>
+          <Button type="submit" variant="primary" disabled={saving}>{saving?'保存中…':'保存比赛'}</Button>
+        </div>}>
+        <div className="grid grid-cols-2 gap-3">
             <label className={label}>日期 *<input className={input} type="date" required value={matchForm.matchDate}
               onChange={e=>setMatchForm({...matchForm,matchDate:e.target.value})}/></label>
             <label className={label}>比赛类型<select className={input} value={matchForm.matchType}
@@ -834,42 +829,27 @@ export function FootballPage() {
           <label className={label}>备注<textarea className="min-h-20 w-full rounded-xl border border-stone-200 p-3 text-sm"
             value={matchForm.notes} onChange={e=>setMatchForm({...matchForm,notes:e.target.value})}/></label>
           {formError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{formError}</p>}
-        </div>
-        <div className="flex shrink-0 justify-end gap-2 border-t border-stone-100 bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <Button type="button" variant="secondary" disabled={saving} onClick={()=>setMatchForm(null)}>取消</Button>
-          <Button type="submit" variant="primary" disabled={saving}>{saving?'保存中…':'保存比赛'}</Button>
-        </div>
-      </form>
-    </div>}
+      </FormDrawer>}
     {performanceForm && schema && selected && spaceId && <FootballPerformanceSheet
       spaceId={spaceId} members={members} matchTitle={matchLabel(selected,teamNames)}
       schema={schema} draft={performanceForm} onChange={setPerformanceForm}
       saving={saving} error={formError} editing={Boolean(performanceEditing)}
       onSubmit={savePerformance} onClose={()=>{if(!saving){setPerformanceForm(null);setPerformanceEditing(null);}}}/>}
-    {playerDialog && spaceId && <div className="fixed inset-0 z-[90] flex items-end justify-center bg-stone-950/45 sm:items-center sm:p-6">
-      <form role="dialog" aria-modal="true" aria-label="新建球员" onSubmit={saveNewPlayer}
-        className="w-full max-w-sm space-y-4 rounded-t-3xl bg-white p-5 sm:rounded-3xl">
-        <div className="flex items-center justify-between">
-          <h2 className="font-semibold">新建球员</h2>
-          <Button type="button" variant="ghost" disabled={saving} onClick={() => setPlayerDialog(false)}><X className="size-4"/></Button>
-        </div>
+    {playerDialog && spaceId && <FormDrawer title={'新建球员'} busy={saving} onClose={()=>setPlayerDialog(false)} onSubmit={saveNewPlayer} layer={90} footer={<div className="flex flex-wrap items-center justify-end gap-2">
+          <Button type="button" variant="secondary" disabled={saving} onClick={() => setPlayerDialog(false)}>取消</Button>
+          <Button type="submit" variant="primary" disabled={saving}>确认新建</Button>
+        </div>}>
         <label className={label}>姓名 *
           <input autoFocus required maxLength={100} className={input} value={newPlayerName}
             onChange={e => setNewPlayerName(e.target.value)}/>
         </label>
         <p className="text-xs text-stone-500">新建的球员不会自动加入家庭成员。</p>
         {formError && <p role="alert" className="text-sm text-red-700">{formError}</p>}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" disabled={saving} onClick={() => setPlayerDialog(false)}>取消</Button>
-          <Button type="submit" variant="primary" disabled={saving}>确认新建</Button>
-        </div>
-      </form>
-    </div>}
-    {quickRef && spaceId && <div className="fixed inset-0 z-[80] flex items-end justify-center bg-stone-950/45 sm:items-center sm:p-6">
-      <form role="dialog" aria-modal="true" aria-label="新增球队或赛事" onSubmit={saveReference}
-        className="w-full max-w-sm space-y-4 rounded-t-3xl bg-white p-5 sm:rounded-3xl">
-        <div className="flex items-center justify-between"><h2 className="font-semibold">{refEditing ? '编辑' : '新建'}{quickRef==='team'?'球队':'赛事'}</h2>
-          <Button variant="ghost" type="button" disabled={saving} onClick={()=>setQuickRef(null)}><X className="size-4"/></Button></div>
+      </FormDrawer>}
+    {quickRef && spaceId && <FormDrawer title={(refEditing?'编辑':'新建')+(quickRef==='team'?'球队':'赛事')} busy={saving} onClose={()=>setQuickRef(null)} onSubmit={saveReference} layer={80} footer={<div className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="secondary" type="button" disabled={saving} onClick={()=>setQuickRef(null)}>取消</Button>
+          <Button variant="primary" type="submit" disabled={saving}>保存</Button>
+        </div>}>
         <div className="flex gap-2">
           <RecordIconField spaceId={spaceId} modelKey={quickRef==='team'?'person_group':'activity'} icon={refIcon}
             recordId={refEditing?.id} original={refEditing?.presentation?.icon} onChange={setRefIcon}/>
@@ -881,11 +861,6 @@ export function FootballPage() {
             onChange={e => setRefDescription(e.target.value)}/>
         </label>
         {formError && <p role="alert" className="text-sm text-red-700">{formError}</p>}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" type="button" disabled={saving} onClick={()=>setQuickRef(null)}>取消</Button>
-          <Button variant="primary" type="submit" disabled={saving}>保存</Button>
-        </div>
-      </form>
-    </div>}
+      </FormDrawer>}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { FormDrawer } from '../components/ui/form-drawer';
 import { type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import type { FamilyMember } from '../components/household-provider';
@@ -28,15 +29,15 @@ export function FootballPerformanceSheet({
   const methods = enumOptions(schema, 'goalMethod');
   const outcomes = enumOptions(schema, 'shotOutcome');
   const modes = enumOptions(schema, 'entryMode');
-  return <div className="fixed inset-0 z-[70] flex items-end justify-center bg-stone-950/45 sm:items-center sm:p-6">
-    <form role="dialog" aria-modal="true" aria-label={editing ? '编辑比赛表现' : '新增比赛表现'}
-      onSubmit={onSubmit} className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-white shadow-xl sm:max-h-[86dvh] sm:rounded-3xl">
-      <header className="flex shrink-0 items-center justify-between border-b border-stone-100 px-5 py-4">
-        <div><h2 className="text-base font-semibold">{editing ? '编辑表现' : '新增比赛表现'}</h2>
-          <p className="mt-1 text-xs text-stone-500">{matchTitle}</p></div>
-        <Button type="button" size="icon" variant="ghost" disabled={saving} onClick={onClose} aria-label="关闭"><X className="size-4"/></Button>
-      </header>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
+  return <FormDrawer title={editing?'编辑表现':'新增比赛表现'} busy={saving} onClose={onClose} onSubmit={onSubmit} layer={70} subtitle={matchTitle} footer={<div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-stone-400">可选信息可以以后补充</p>
+        <div className="flex gap-2">
+          <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>取消</Button>
+          <Button type="submit" variant="primary" disabled={saving || !draft.playerPersonId || !types.includes(draft.performanceType)}>
+            {saving ? '保存中…' : '确认保存'}
+          </Button>
+        </div>
+      </div>}>
         <FootballPersonPicker spaceId={spaceId} members={members} selected={draft.playerPersonId ? [draft.playerPersonId] : []}
           onChange={ids => patch({ playerPersonId: ids[0] ?? '' })} label="表现球员 *" disabled={saving}/>
         <label className={label}>表现类型 *
@@ -82,16 +83,5 @@ export function FootballPerformanceSheet({
             value={draft.notes} disabled={saving} maxLength={3000} onChange={e => patch({ notes: e.target.value })} placeholder="可补充表现细节"/>
         </label>
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      </div>
-      <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-stone-100 bg-white px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        <p className="text-xs text-stone-400">可选信息可以以后补充</p>
-        <div className="flex gap-2">
-          <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>取消</Button>
-          <Button type="submit" variant="primary" disabled={saving || !draft.playerPersonId || !types.includes(draft.performanceType)}>
-            {saving ? '保存中…' : '确认保存'}
-          </Button>
-        </div>
-      </footer>
-    </form>
-  </div>;
+      </FormDrawer>;
 }
