@@ -1,9 +1,13 @@
+import { useCursorList } from '../lib/use-cursor-list';
+import { CursorListFooter } from '../components/ui/cursor-list-footer';
+import { ListState } from '../components/ui/list-state';
+import { isAuthorityError } from '../lib/list-authority';
 import { FilterPanel } from '../components/ui/filter-panel';
 import { useToast } from '../components/ui/toast';
 import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { Tabs } from '../components/ui/view-switch';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { CalendarDays, ChevronDown, ChevronLeft, Clock3, Handshake, Plus, Shield, SlidersHorizontal, Trash2, Trophy, X } from 'lucide-react';
 import { useHousehold } from '../components/household-provider';
@@ -66,8 +70,6 @@ export function FootballPage() {
   const spaceId = currentFamily?.id;
   const canWrite = Boolean(currentFamily && currentFamily.role !== 'viewer');
   const [tab, setTab] = useState<'record' | 'stats'>('record');
-  const [matches, setMatches] = useState<FootballMatch[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<FootballMatch | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
@@ -104,7 +106,6 @@ export function FootballPage() {
   const [refIcon, setRefIcon] = useState<RecordIconDraft>(emptyIconDraft());
   const [refTarget, setRefTarget] = useState<'representativeTeamId' | 'opponentTeamId' | null>(null);
   const [saving, setSaving] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [eventsLoading, setEventsLoading] = useState(false);
   const [error, setError] = useState('');
   const toast=useToast();
@@ -113,7 +114,6 @@ export function FootballPage() {
   const [statEvents, setStatEvents] = useState<FootballPerformance[]>([]);
   const [statsError, setStatsError] = useState('');
   const [statsLoading, setStatsLoading] = useState(false);
-  const matchReq = useRef(0);
   const statsReq = useRef(0);
   const eventReq = useRef(0);
   const refsReq = useRef(0);
@@ -123,6 +123,8 @@ export function FootballPage() {
   const teamNames = useMemo(() => new Map(teams.map(t => [t.id, t.name])), [teams]);
   const teamRecords = useMemo(() => new Map(teams.map(t => [t.id, t])), [teams]);
   const competitionNames = useMemo(() => new Map(competitions.map(t => [t.id, t.name])), [competitions]);
+  const list=useCursorList<FootballMatch,string>({queryKey:JSON.stringify([spaceId,user?.id,filters,appliedSearch]),revision:refresh,enabled:!!spaceId&&!isDetail&&tab==='record',authorityError:isAuthorityError,errorMessage:message,load:cursor=>queryModelRecords<FootballMatch>(spaceId!,'football_match',{...(appliedSearch?{search:{text:appliedSearch}}:{}),...(matchQueryFilter(filters)?{filter:matchQueryFilter(filters)}:{}),sort:[{field:'matchDate',direction:'desc'}],page:{limit:20,cursor}})});
+  const matches=list.items,loading=!list.loaded||list.loading;
   const referenceMatches = useMemo(() => isDetail ? (selected ? [selected] : []) : matches,
     [isDetail, selected, matches]);
   const familyPeople = useMemo(() => members.filter(m => m.personId).map(m => ({
@@ -176,7 +178,7 @@ export function FootballPage() {
     setFilters(prev => ({ ...prev, playerPersonId: id }));
   }
   useEffect(() => {
-    setSelected(null); setPerformances([]); setEventsError(''); setMatches([]); setNextCursor(null);
+    setSelected(null); setPerformances([]); setEventsError('');
     setTeams([]); setCompetitions([]); setUnavailableCompetitionIds(new Set()); setTeamCursor(null); setCompetitionCursor(null);
     setManagerFocus({team:'',competition:''}); attemptedRefLookup.current.clear();
     setOtherPeople([]); setPlayerDialog(false); setNewPlayerName('');
@@ -275,26 +277,6 @@ export function FootballPage() {
     return () => { active = false; };
   }, [spaceId, referenceMatches, teams, competitions]);
 
-  const loadMatchPage = useCallback(async (cursor: string | null, append: boolean) => {
-    if (!spaceId) return;
-    const req = ++matchReq.current;
-    setLoading(true); if (!append) setError('');
-    try {
-      const result = await queryModelRecords<FootballMatch>(spaceId, 'football_match', {
-        ...(appliedSearch ? { search: { text: appliedSearch } } : {}),
-        ...(matchQueryFilter(filters) ? { filter: matchQueryFilter(filters) } : {}),
-        sort: [{ field: 'matchDate', direction: 'desc' }],
-        page: { limit: 40, ...(cursor ? { cursor } : {}) },
-      });
-      if (req !== matchReq.current) return;
-      setMatches(prev => append ? [...prev, ...result.items] : result.items);
-      setNextCursor(result.nextCursor);
-    } catch (cause) { if (req === matchReq.current) setError(message(cause)); }
-    finally { if (req === matchReq.current) setLoading(false); }
-  }, [spaceId, filters, appliedSearch]);
-  useEffect(() => {
-    if (!isDetail && tab === 'record') void loadMatchPage(null, false);
-  }, [isDetail, tab, loadMatchPage, refresh]);
   useEffect(() => {
     if (isDetail || loading || !matches.length || restoreScrollRef.current === null) return;
     const scrollY = restoreScrollRef.current;
@@ -561,7 +543,7 @@ export function FootballPage() {
       </>}
     </PageHeader>
     {!managing && !isDetail && <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="order-1 min-w-0 flex-1"><Tabs label="足球主功能" value={tab} options={[{value:'record',label:'记录'},{value:'stats',label:'统计'}]} onChange={value=>{setTab(value);setSelected(null);}}/></div><div className="order-2 ml-auto lg:order-3"><RefreshButton loading={tab==='stats'?statsLoading:loading} disabled={saving||!!matchForm||!!performanceForm||!!quickRef||playerDialog} onRefresh={()=>setRefresh(v=>v+1)}/></div>
+      <div className="order-1 min-w-0 flex-1"><Tabs label="足球主功能" value={tab} options={[{value:'record',label:'记录'},{value:'stats',label:'统计'}]} onChange={value=>{setTab(value);setSelected(null);}}/></div><div className="order-2 ml-auto lg:order-3"><RefreshButton loading={tab==='stats'?statsLoading:loading||list.more} disabled={saving||!!matchForm||!!performanceForm||!!quickRef||playerDialog} onRefresh={()=>setRefresh(v=>v+1)}/></div>
       <div className="order-3 flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:items-center lg:order-2 lg:ml-auto lg:w-auto">
         <label className="flex min-w-0 items-center gap-2 whitespace-nowrap text-sm text-stone-600">球员
           <select aria-label="球员" className={input + ' min-w-0 flex-1 sm:w-36 sm:flex-none'} value={personId} onChange={e => selectPerson(e.target.value)}>
@@ -651,7 +633,7 @@ export function FootballPage() {
       </FilterPanel>}
       {!isDetail && tab === 'record' && <>
         <h2 className="text-base font-semibold">比赛记录</h2>
-        {loading && matches.length===0 && <Card className="p-6 text-sm text-stone-500">正在查询比赛…</Card>}
+        <ListState loading={!list.loaded} error={list.error} retry={()=>setRefresh(v=>v+1)} label="比赛"/>
         <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
           {matches.map(m => <div key={m.id}
             className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-stone-100 px-3 py-3 last:border-b-0 sm:flex-nowrap sm:px-4">
@@ -688,9 +670,9 @@ export function FootballPage() {
               {canWrite && <Button variant="ghost" className="h-9 px-2" onClick={()=>startMatch(m)}>编辑</Button>}
             </div>
           </div>)}
-          {!loading && !matches.length && <p className="p-8 text-center text-sm text-stone-500">当前范围没有比赛；可以新建比赛或调整筛选。</p>}
+          {!loading && !list.error && !matches.length && <p className="p-8 text-center text-sm text-stone-500">当前范围没有比赛；可以新建比赛或调整筛选。</p>}
         </div>
-        {nextCursor && <Button className="w-full" variant="secondary" disabled={loading} onClick={()=>void loadMatchPage(nextCursor,true)}>加载更多比赛</Button>}
+        <CursorListFooter loaded={list.loaded&&!list.error&&(matches.length>0||list.cursor!==null)} hasMore={list.cursor!==null} loading={list.more} error={list.moreError} enabled={!list.loading&&!saving&&!matchForm} onMore={()=>void list.loadMore()} endLabel="已显示全部比赛"/>
       </>}
       {isDetail && detailLoading && <Card className="p-8 text-center text-sm text-stone-500">正在加载比赛…</Card>}
       {isDetail && !detailLoading && detailError && <Card className="space-y-3 p-6">
