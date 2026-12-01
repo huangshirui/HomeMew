@@ -74,7 +74,7 @@ export function IntegrationDetailPage() {
       if(g!==generation.current)return;
       setSystem(value);
       if(!editingRef.current){setName(value.displayName);setDescription(value.description??'');}
-    }catch(cause){if(g!==generation.current)return;setError(displayIntegrationError(cause,'加载外部系统失败'));if(!preserveContent||isAuthorityError(cause)){setSystem(null);setEditing(false);setName('');setDescription('');}}
+    }catch(cause){if(g!==generation.current)return;setError(displayIntegrationError(cause,'加载外部系统失败'));if(isAuthorityError(cause)){scopeGeneration.current++;setBusy(false);}if(!preserveContent||isAuthorityError(cause)){setSystem(null);setEditing(false);setName('');setDescription('');}}
     finally{if(g===generation.current)setLoading(false);}
   }
 
