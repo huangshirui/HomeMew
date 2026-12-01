@@ -41,8 +41,8 @@ test('encrypted fields use the canonical client SDK, never a plaintext mutation'
   assert.match(session,/lockAll\(\)/);
   assert.match(session,/5\*60\*1000/);
   assert.match(session,/visibilitychange/);
-  assert.match(encrypted,/encryptText\(context,text\)/);
-  assert.match(encrypted,/patchEncrypted\(\{\[fieldKey\]:wire\}/);
+  assert.match(page,/encryptText\(\{spaceId:space,modelKey:encrypted,recordId:profileId!,fieldKey\},secret\)/);
+  assert.match(page,/profileData\[fieldKey\]=secret\?await crypto\.current\(\)\.encryptText/);
   assert.match(encrypted,/encryption:'lsf1'/);
   assert.match(encrypted,/encryptFile\(\{spaceId,fileId:upload.fileId\},bytes\)/);
   assert.match(encrypted,/application\/octet-stream/);
@@ -106,12 +106,64 @@ test('ThingType V2 has no user or generated key and no obsolete key query',()=>{
   assert.match(page,/const typeFields: Field\[\] = \[\{key:'name'/);
 });
 test('ManagedThing V3 permits unclassified creation and later classification',()=>{
-  assert.match(page,/if\(draft\.row\?\.typeRef\|\|!data\.typeRef\)delete data\.typeRef/);
-  assert.match(page,/disabled=\{!!draft\.row\?\.typeRef\}/);
+  assert.match(page,/if\(d\.row\?\.typeRef\|\|!data\.typeRef\)delete data\.typeRef/);
+  assert.match(page,/disabled=\{!!draft\.row\?\.typeRef\|\|partial\}/);
   assert.match(page,/label="类型（选填）"/);
   assert.match(page,/value:'',label:'未分类'/);
   assert.match(page,/r\.typeRef\?[^\n]+:'未分类'/);
   assert.match(page,/thing\.typeRef\?[^\n]+:'未分类'/);
   assert.doesNotMatch(page,/请选择物品类型|请先新增或启用物品类型|!typeMode&&!types\.some/);
   assert.match(page,/if\(draft\.model==='thing_type'&&draft\.row\)delete data\.profileModelKey/);
+});
+
+
+test('object editor coordinates profile fields and acknowledged partial commits',()=>{
+  assert.match(page,/saveObject\(draft\)/);
+  assert.match(page,/profileDraft/);
+  assert.match(page,/if\(!partial\)/);
+  assert.match(page,/setPartial\(true\);setDraft\(\{\.\.\.d,row:item/);
+  assert.match(page,/fieldset disabled=\{partial\}/);
+  assert.match(page,/setUncertain\(true\)/);
+  assert.match(page,/submitDisabled=\{!canEdit\|\|uncertain\|\|crypto.unlocking\}/);
+  assert.match(page,/window.crypto.randomUUID\(\)/);
+  assert.match(page,/uploadEncryptedDocument\(crypto,space,encrypted,file,pd.row\?\.id\)/);
+  assert.doesNotMatch(page,/添加档案|请先创建基本档案/);
+});
+test('details preserve data and scope loads to visited tabs',()=>{
+  assert.match(page,/role="tablist"/);
+  assert.match(page,/if\(!space\|\|!recordId\|\|!plansVisited\)return/);
+  assert.match(page,/if\(!space\|\|!recordId\|\|!tasksVisited\)return/);
+  assert.match(page,/hidden=\{tab!=='overview'\}/);
+  assert.match(page,/setThing\(item\)/);
+  assert.doesNotMatch(page,/setThing\(null\);setProfile\(\[\]\);setPlans/);
+  assert.doesNotMatch(page,/\{notice&&/);
+});
+test('shared Space crypto survives saves but clears plaintext on lock',()=>{
+  assert.match(read('./src/components/app-shell.tsx'),/<SpaceCryptoProvider key=/);
+  assert.match(session,/unlock\(spaceId,password,config\)/);
+  assert.match(page,/\[crypto.lockEpoch\]/);
+  assert.match(page,/sensitiveInvalidated.current=true/);
+  assert.match(encrypted,/••••••••••/);
+  assert.match(encrypted,/<EyeOff/);
+  assert.match(encrypted,/mounted.current&&g===crypto.generation.current/);
+  assert.doesNotMatch(page+session+encrypted,/localStorage|sessionStorage|console\.(log|debug)/);
+});
+test('Content is reusable, collapsed by default, incrementally paged and lazily loads raster images',()=>{
+  assert.match(content,/export function RecordContent\(props:ContentProps\)/);
+  assert.match(content,/defaultExpanded=false/);
+  assert.match(content,/if\(!started\)return/);
+  assert.match(content,/IntersectionObserver/);
+  assert.match(content,/loading="lazy"/);
+  assert.match(content,/URL.revokeObjectURL/);
+  assert.match(content,/editing&&writable/);
+  assert.match(content,/setEntries\(old=>ordered\(\[\.\.\.old.filter/);
+  assert.doesNotMatch(content,/managed_thing|credential_profile/);
+});
+test('Toast is global, transient and shared by inventory and Content',()=>{
+  const toast=read('./src/components/ui/toast.tsx');
+  assert.match(read('./src/app.tsx'),/<ToastProvider>/);
+  assert.match(toast,/2500/);
+  assert.match(toast,/clearTimeout/);
+  assert.match(page,/useToast\(\)/);
+  assert.match(content,/useToast\(\)/);
 });
