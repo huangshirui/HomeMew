@@ -1,0 +1,11 @@
+import type { CanonicalQuery, CanonicalQueryFilter, CanonicalQueryPage } from './canonical-query';
+export const INVENTORY_PAGE_SIZE:number;
+export type ExpiryMode='all'|'expired'|'soon';
+export type InventoryOrder='priority'|'name'|'expiry-asc'|'expiry-desc';
+export type PartitionCursor={index:number;cursor:string|null};
+export function addCalendarDays(day:string,n:number):string;
+export function expiryInfo(date:string|undefined|null,today:string):{label:string;tone:'normal'|'danger'|'urgent'|'soon'};
+export function expiryFilter(mode:Exclude<ExpiryMode,'all'>,today:string):CanonicalQueryFilter;
+export function reminderQuery(mode:Exclude<ExpiryMode,'all'>,today:string):CanonicalQuery;
+export function inventoryQueries(input:{search:string;typeRef:string;status:string;expiry:ExpiryMode;order:InventoryOrder;today:string}):CanonicalQuery[];
+export function loadPartitionPage<T>(queries:CanonicalQuery[],position:PartitionCursor|null,fetchPage:(q:CanonicalQuery)=>Promise<CanonicalQueryPage<T>>,limit?:number):Promise<{items:T[];nextCursor:PartitionCursor|null}>;
