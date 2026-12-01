@@ -32,7 +32,7 @@ test('household pages keep their canonical LifeSpace modelKey and Action routes'
   ], 'Calendar');
 
   requireAll(tasks, [
-    /queryModelRecords<TaskRecord>\(currentFamily\.id, 'task'/u,
+    /queryModelRecords<TaskRecord>\(currentFamily!\.id,'task'/u,
     /\/models\/task\/records`/u,
     /\/models\/task\/records\/\$\{encodeURIComponent\(editing\.id\)\}/u,
     /action: 'complete' \| 'reopen'/u,
@@ -48,7 +48,7 @@ test('household pages keep their canonical LifeSpace modelKey and Action routes'
   ], 'Days');
 
   requireAll(wishes, [
-    /queryModelRecords<WishRecord>\(currentFamily\.id, 'wish'/u,
+    /queryModelRecords<WishRecord>\(currentFamily!\.id,'wish'/u,
     /\/models\/wish\/records`/u,
     /actionKey: 'fulfill' \| 'reopen'/u,
     /\/actions\/\$\{actionKey\}/u,

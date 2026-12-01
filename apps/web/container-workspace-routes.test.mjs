@@ -24,7 +24,7 @@ test('Active is initial Activity view with bounded explicit lifecycle query', ()
   assert.match(page, /useState<ActivityStatus>\('active'\)/);
   assert.match(page, /field: 'status', op: 'eq'/);
   assert.match(page, /sort: \[\{ field: 'createdAt', direction: 'desc' \}\]/);
-  assert.match(page, /page: \{ limit: 40,/);
+  assert.match(page, /page: \{ limit: 20,/);
   assert.doesNotMatch(page, /activityStatus.*localStorage/);
 });
 

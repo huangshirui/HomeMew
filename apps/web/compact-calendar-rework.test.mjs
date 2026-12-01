@@ -59,8 +59,8 @@ test('main pages share compact headers and optional search/filter panel next to 
   assert.match(tasks, /<PageHeader title="家庭待办" mobileTitle="待办" mobileActions=/u);
   assert.match(calendar, /aria-expanded=\{filtersExpanded\}/u);
   assert.match(tasks, /aria-expanded=\{filterOpen\}/u);
-  assert.match(calendar, /\{filterOpen \? <div id="calendar-search-filters"/u);
-  assert.match(tasks, /\{filterOpen \? <div id="task-search-filters"/u);
+  assert.match(calendar, /\{filterOpen \? <FilterPanel id="calendar-search-filters"/u);
+  assert.match(tasks, /\{filterOpen \? <FilterPanel id="task-search-filters"/u);
 });
 
 test('dialog surfaces prevent backdrop scrolling and use auto-hidden thin scrollbars', () => {

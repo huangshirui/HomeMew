@@ -37,3 +37,9 @@ Tasks is the reference. Shared RefreshButton replaces normal refresh buttons in 
 5. Verify all routes at desktop/mobile widths, long labels, scrolling, first-load/refresh/error/empty/denial, filter combinations, drawer/keyboard/nested dialogs. Actual Preview requires authenticated browser/device acceptance; do not report visual acceptance from static checks.
 
 Generator rule: use accepted Host UX Contract and actual common components as inputs; this audit is a backlog, not blanket approval to change every legacy data lifecycle or product-specific layout.
+
+## Implementation follow-up / 本轮实现进展
+
+Owner approved the six UX capability directions. First implementation batch: Tasks/Wishes/Days/Domain (Activity/Goal/Habit/Anniversary)/Football match records use 20-item server cursor pages with shared hook, state and footer, same-scope refresh without clearing records, authority-denial handling and bounded append. Days keeps existing temporal-sort list contract; count is explicitly a lower bound when a next page exists. Football statistics remain independent of list pages. Health retains existing model/member-scoped bounded query semantics; verified access refresh updates revision without remounting current tab, preserves same-scope rows and uses shared list-state/footer. FilterPanel reused by Calendar/Tasks/Activity/Football/Inventory. Existing related detail Tabs and scoped relation refresh, Days/Wishes segmented controls, football Toast, and Domain detail PageHeader migrated. 
+
+Remaining: real Preview/device acceptance, cross-route list restoration outside existing inventory/football implementation, shared record row/action/detail presentation and form controls, legacy related/history and calendar search paging, management/integration loading/feedback. No LifeSpace/BFF/Mini changes. Keep dashboard and specialized layouts; no blanket redesign of clinical/sport/authority controls. Tests and CI must pass before merging; production release separate.

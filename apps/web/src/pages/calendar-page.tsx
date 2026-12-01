@@ -1,3 +1,4 @@
+import { FilterPanel } from '../components/ui/filter-panel';
 import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { SegmentedControl } from '../components/ui/view-switch';
@@ -605,7 +606,7 @@ export function CalendarPage() {
     <div className="space-y-3 sm:space-y-4">
       <CalendarHeader onCreate={() => openCreate()} canWrite={canWrite} onToggleFilters={() => setFilterOpen((value) => !value)} filtersExpanded={filterOpen} filtersActive={Boolean(appliedSearch || attendeeFilter || kindFilter !== 'all')} />
 
-      {filterOpen ? <div id="calendar-search-filters" className="space-y-3 rounded-3xl bg-white p-3 shadow-sm ring-1 ring-stone-200/80 sm:p-4">
+      {filterOpen ? <FilterPanel id="calendar-search-filters">
         <form
           className="flex min-w-0 items-center gap-2"
           role="search"
@@ -669,7 +670,7 @@ export function CalendarPage() {
             </button>
           ) : null}
         </div>
-      </div> : null}
+      </FilterPanel> : null}
 
       {anniversaryError ? <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900" role="alert">
         纪念日未能同步：{anniversaryError}

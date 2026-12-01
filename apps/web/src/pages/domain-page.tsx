@@ -1,7 +1,12 @@
+import { FilterPanel } from '../components/ui/filter-panel';
+import { useCursorList } from '../lib/use-cursor-list';
+import { CursorListFooter } from '../components/ui/cursor-list-footer';
+import { ListState } from '../components/ui/list-state';
+import { isAuthorityError } from '../lib/list-authority';
 import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { SegmentedControl } from '../components/ui/view-switch';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CalendarDays, Check, Clock3, Gift, Minus, Plus, Search, SlidersHorizontal, Target, Trash2, X } from 'lucide-react';
 import { RecordTitleField } from '../components/record-title-field';
@@ -16,7 +21,7 @@ import { showScrollbarWhileScrolling } from '../components/ui/modal-behavior';
 import { useModalScrollLock } from '../lib/modal-scroll';
 import { apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
-import { queryModelRecords, type CanonicalQuery, type CanonicalQueryFilter, type CanonicalQueryPage } from '../lib/canonical-query';
+import { queryModelRecords, type CanonicalQuery, type CanonicalQueryFilter } from '../lib/canonical-query';
 
 type ModelKey = 'activity' | 'goal' | 'anniversary' | 'habit';
 type Status = LifecycleStatus;
@@ -95,22 +100,6 @@ function message(error: unknown): string {
 function url(spaceId: string, key: ModelKey, recordId?: string): string {
   return `/api/lifespace/core/v1/spaces/${encodeURIComponent(spaceId)}/models/${key}/records${recordId ? '/' + encodeURIComponent(recordId) : ''}`;
 }
-async function loadRecords(spaceId: string, key: ModelKey, statusFilter: Status): Promise<DomainRecord[]> {
-  const collected: DomainRecord[] = [];
-  let cursor: string | null = null;
-  for (let page = 0; page < 10; page += 1) {
-    const result: { items: DomainRecord[]; nextCursor: string | null } = await queryModelRecords<DomainRecord>(spaceId, key, {
-      ...(key === 'goal' || key === 'habit' ? { filter: { field: 'status' as const, op: 'eq' as const, value: statusFilter } } : {}),
-      sort: key === 'anniversary' ? [{ field: 'month', direction: 'asc' }, { field: 'day', direction: 'asc' }]
-        : key === 'goal' ? [{ field: 'targetDate', direction: 'asc' }] : [{ field: 'name', direction: 'asc' }],
-      page: { limit: 200, ...(cursor ? { cursor } : {}) },
-    });
-    collected.push(...result.items);
-    cursor = result.nextCursor;
-    if (!cursor) return collected;
-  }
-  throw new Error('记录数量超过当前页面的安全加载上限，请缩小范围或联系管理员');
-}
 export function stepAnniversaryYear(value: string, step: -1 | 1, currentYear = new Date().getFullYear()): string {
   // A blank optional year must start at the current year, not at 1.
   return value ? String(Math.max(1, Math.min(9999, Number(value) + step))) : String(currentYear);
@@ -122,7 +111,7 @@ function activityQuery(search: string, personId: string, status: ActivityStatus,
     ...(search ? { search: { text: search } } : {}),
     ...(filters.length ? { filter: filters.length === 1 ? filters[0] : { and: filters } } : {}),
     sort: [{ field: 'createdAt', direction: 'desc' }],
-    page: { limit: 40, ...(cursor ? { cursor } : {}) },
+    page: { limit: 20, ...(cursor ? { cursor } : {}) },
   };
 }
 function memberNames(ids: string[], names: Map<string, string>) {
@@ -134,9 +123,6 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
   const { recordId } = useParams<{ recordId?: string }>();
   const detailMode = Boolean(recordId && modelKey !== 'anniversary');
   const { currentFamily, members, user, loading: householdLoading } = useHousehold();
-  const [records, setRecords] = useState<DomainRecord[]>([]);
-  const requestGeneration = useRef(0);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [statusFilter, setStatusFilter] = useState<Status>('active');
@@ -145,8 +131,6 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
   const [activitySearch, setActivitySearch] = useState('');
   const [activityPerson, setActivityPerson] = useState('');
   const [activityStatus, setActivityStatus] = useState<ActivityStatus>('active');
-  const [activityCursor, setActivityCursor] = useState<string | null>(null);
-  const [activityLoadingMore, setActivityLoadingMore] = useState(false);
   const [editing, setEditing] = useState<DomainRecord | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -167,46 +151,15 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
   const Icon = spec.icon;
   const listPath = modelKey === 'activity' ? '/activities' : modelKey === 'goal' ? '/goals' : modelKey === 'habit' ? '/habits' : '/anniversaries';
   const openDetail = (record: DomainRecord) => navigate(`${listPath}/${encodeURIComponent(record.id)}`);
-  const visible = records; // Goal/Habit status filtering is performed by the indexed LifeSpace query.
   const activityFiltersActive = Boolean(activitySearchInput.trim() || activityPerson || activityStatus !== 'active');
   useEffect(() => {
     const timer = window.setTimeout(() => setActivitySearch(activitySearchInput.trim()), 320);
     return () => window.clearTimeout(timer);
   }, [activitySearchInput]);
 
-  const reload = useCallback(async () => {
-    const generation = ++requestGeneration.current;
-    if (!currentFamily || detailMode) { setRecords([]); return; }
-    setLoading(true); setRecords([]); setActivityCursor(null); setError('');
-    try {
-      if (modelKey === 'activity') {
-        const result = await queryModelRecords<DomainRecord>(currentFamily.id, 'activity', activityQuery(activitySearch, activityPerson, activityStatus, null));
-        if (generation === requestGeneration.current) { setRecords(result.items); setActivityCursor(result.nextCursor); }
-      } else {
-        const next = await loadRecords(currentFamily.id, modelKey, statusFilter);
-        if (generation === requestGeneration.current) setRecords(next);
-      }
-    } catch (cause) {
-      if (generation === requestGeneration.current) { setRecords([]); setError(message(cause)); }
-    } finally {
-      if (generation === requestGeneration.current) setLoading(false);
-    }
-  }, [currentFamily?.id, currentFamily?.timezone, modelKey, statusFilter, activitySearch, activityPerson, activityStatus, detailMode]);
-  const moreActivities = useCallback(async () => {
-    if (!currentFamily || modelKey !== 'activity' || !activityCursor || loading || activityLoadingMore) return;
-    const generation = requestGeneration.current;
-    const cursor = activityCursor;
-    setActivityLoadingMore(true); setError('');
-    try {
-      const next: CanonicalQueryPage<DomainRecord> = await queryModelRecords<DomainRecord>(currentFamily.id, 'activity', activityQuery(activitySearch, activityPerson, activityStatus, cursor));
-      if (generation === requestGeneration.current) {
-        setRecords(previous => [...previous, ...next.items.filter(item => !previous.some(existing => existing.id === item.id))]);
-        setActivityCursor(next.nextCursor);
-      }
-    } catch (cause) { if (generation === requestGeneration.current) setError(message(cause)); }
-    finally { setActivityLoadingMore(false); }
-  }, [currentFamily?.id, currentFamily?.timezone, modelKey, activityCursor, loading, activityLoadingMore, activitySearch, activityPerson, activityStatus]);
-  useEffect(() => { void refresh; void reload(); return () => { requestGeneration.current += 1; }; }, [reload, refresh]);
+  const list=useCursorList<DomainRecord,string>({queryKey:JSON.stringify([currentFamily?.id,currentFamily?.timezone,modelKey,statusFilter,activitySearch,activityPerson,activityStatus]),revision:refresh,enabled:!!currentFamily&&!detailMode,authorityError:isAuthorityError,errorMessage:message,load:cursor=>modelKey==='activity'?queryModelRecords<DomainRecord>(currentFamily!.id,'activity',activityQuery(activitySearch,activityPerson,activityStatus,cursor)):queryModelRecords<DomainRecord>(currentFamily!.id,modelKey,{...(modelKey==='goal'||modelKey==='habit'?{filter:{field:'status',op:'eq',value:statusFilter}}:{}),sort:modelKey==='anniversary'?[{field:'month',direction:'asc'},{field:'day',direction:'asc'}]:modelKey==='goal'?[{field:'targetDate',direction:'asc'}]:[{field:'name',direction:'asc'}],page:{limit:20,cursor}})});
+  const records=list.items,loading=!list.loaded||list.loading;
+  const visible=records;
   useEffect(() => {
     if (!detailMode || !recordId || !currentFamily) { setContainerFor(null); setDetailLoading(false); return; }
     let cancelled = false;
@@ -295,7 +248,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
   return <div className="space-y-4">
     {!detailMode ? <PageHeader title={spec.title} mobileActions={<>
       {modelKey === 'activity' ? <Button variant="secondary" size="icon" className="size-10"
-        onClick={() => setActivityFilterOpen(value => !value)} aria-expanded={activityFilterOpen}
+        onClick={() => setActivityFilterOpen(value => !value)} aria-expanded={activityFilterOpen} aria-controls="activity-search-filters"
         aria-label={activityFiltersActive ? '搜索与筛选（已启用）' : '搜索与筛选'} title="搜索与筛选">
         <SlidersHorizontal className="size-4" />
       </Button> : null}
@@ -307,9 +260,9 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
         <SlidersHorizontal className="size-4" /> 搜索与筛选{activityFiltersActive ? ' · 已筛选' : ''}
       </Button> : null}
       {canCreate ? <Button variant="primary" onClick={newRecord}><Plus className="size-4" /> 新建{spec.title}</Button> : null}
-    </PageHeader> : null}
-    {!detailMode&&currentFamily&&<div className="flex items-center justify-between gap-3"><div className="min-w-0">{!detailMode && modelKey === 'activity' ? <SegmentedControl label="活动状态" value={activityStatus} options={ACTIVITY_STATUS_OPTIONS.map(({key,label})=>({value:key,label}))} onChange={setActivityStatus}/> : null}{!detailMode && (modelKey === 'goal' || modelKey === 'habit') ? <SegmentedControl label="记录状态" value={statusFilter} options={(['active','paused',...(modelKey === 'goal' ? ['achieved','abandoned'] : ['ended'])] as Status[]).map(key=>({value:key,label:statusText[key]}))} onChange={setStatusFilter}/> : null}</div><RefreshButton loading={loading||activityLoadingMore} disabled={busy||!!draft} onRefresh={()=>setRefresh(v=>v+1)}/></div>}
-    {!detailMode && modelKey === 'activity' && activityFilterOpen ? <div className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
+    </PageHeader> : <PageHeader title={spec.title+'详情'} mobileBackTo={listPath}><Button variant="ghost" onClick={()=>navigate(listPath)}>返回{spec.title}</Button></PageHeader>}
+    {!detailMode&&currentFamily&&<div className="flex items-center justify-between gap-3"><div className="min-w-0">{!detailMode && modelKey === 'activity' ? <SegmentedControl label="活动状态" value={activityStatus} options={ACTIVITY_STATUS_OPTIONS.map(({key,label})=>({value:key,label}))} onChange={setActivityStatus}/> : null}{!detailMode && (modelKey === 'goal' || modelKey === 'habit') ? <SegmentedControl label="记录状态" value={statusFilter} options={(['active','paused',...(modelKey === 'goal' ? ['achieved','abandoned'] : ['ended'])] as Status[]).map(key=>({value:key,label:statusText[key]}))} onChange={setStatusFilter}/> : null}</div><RefreshButton loading={loading||list.more} disabled={busy||!!draft} onRefresh={()=>setRefresh(v=>v+1)}/></div>}
+    {!detailMode && modelKey === 'activity' && activityFilterOpen ? <FilterPanel id="activity-search-filters" className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
       <label className={field}>搜索活动
         <span className="relative block"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-stone-400" />
           <input type="search" aria-label="搜索活动" placeholder="搜索活动名称或说明" className={`${inputClass} pl-9`} value={activitySearchInput}
@@ -322,13 +275,13 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
       </label>
       <p className="text-xs text-stone-500 sm:self-end">“当前”包含尚未排期、或日期范围覆盖今天的活动；需要明确结束时可切换“已结束”查看历史。</p>
       {activityFiltersActive ? <button type="button" className="w-fit text-xs text-emerald-700 hover:underline" onClick={() => { setActivitySearchInput(''); setActivitySearch(''); setActivityPerson(''); setActivityStatus('active'); }}>清除筛选</button> : null}
-    </div> : null}
+    </FilterPanel> : null}
     {error ? <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
+    {!detailMode&&currentFamily&&<ListState loading={!list.loaded} error={list.error} retry={()=>setRefresh(v=>v+1)}/>}
     {detailMode ? !currentFamily ? <Card className="p-6 text-sm text-stone-500">请先选择家庭。</Card>
       : detailLoading ? <Card className="p-6 text-sm text-stone-500">正在加载详情…</Card>
       : !containerFor ? <Card className="p-6 text-sm text-stone-500">{detailError || '记录不存在或没有查看权限。'} <button className="ml-2 text-emerald-700" onClick={() => navigate(listPath)}>返回{spec.title}</button></Card>
       : <div className="space-y-5">
-        <button type="button" className="text-sm text-stone-500 hover:text-emerald-800" onClick={() => navigate(listPath)}>← 返回{spec.title}</button>
         <ContainerRelations key={`${currentFamily.id}:${modelKey}:${containerFor.id}`}
           spaceId={currentFamily.id} modelKey={modelKey as 'activity'|'goal'|'habit'} record={containerFor} timezone={currentFamily.timezone}
           writable={canManage(containerFor)} participants={memberNames(containerFor.attendeePersonIds ?? containerFor.subjectPersonIds ?? (containerFor.subjectPersonId ? [containerFor.subjectPersonId] : []), names)}
@@ -361,7 +314,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
 
       </div>
     : !currentFamily ? <Card className="p-6 text-sm text-stone-500">请先选择家庭。</Card>
-      : loading ? <Card className="p-6 text-sm text-stone-500">正在加载{spec.title}…</Card>
+      : !list.loaded||(!visible.length&&!!list.error) ? null
       : !visible.length ? <Card className="p-8 text-center text-sm text-stone-500">{modelKey === 'activity' && activityFiltersActive ? '没有找到符合条件的活动。' : modelKey === 'goal' || modelKey === 'habit' ? `暂无${statusText[statusFilter]}的${spec.title}` : `还没有${spec.title}记录。`}</Card>
       : modelKey === 'activity' ? <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm divide-y divide-stone-100">
         {visible.map(record => <div key={record.id} className="flex flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap sm:gap-4">
@@ -413,7 +366,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
           </div>
         </Card>)}
       </div>}
-    {!detailMode&&modelKey==='activity'&&activityCursor?<div className="flex justify-center"><Button variant="secondary" disabled={activityLoadingMore||loading} onClick={()=>void moreActivities()}>{activityLoadingMore?'正在加载…':'加载更多活动'}</Button></div>:null}
+    {!detailMode&&currentFamily&&<CursorListFooter loaded={list.loaded&&!list.error&&(records.length>0||list.cursor!==null)} hasMore={list.cursor!==null} loading={list.more} error={list.moreError} enabled={!list.loading&&!busy&&!draft} onMore={()=>void list.loadMore()}/>}
     {draft && currentFamily ? <FormDrawer title={(editing?'编辑':'新建')+spec.title} busy={busy} onClose={()=>setDraft(null)} onSubmit={save} footer={<div className="flex flex-wrap items-center justify-end gap-2">
           {editing && canManage(editing) ? <Button type="button" variant="ghost" disabled={busy} onClick={() => void remove(editing)}><Trash2 className="size-4" /> 删除</Button> : null}
           <Button type="button" variant="secondary" disabled={busy} onClick={() => setDraft(null)}>取消</Button>

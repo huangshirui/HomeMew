@@ -1,7 +1,12 @@
+import { FilterPanel } from '../components/ui/filter-panel';
+import { useCursorList } from '../lib/use-cursor-list';
+import { CursorListFooter } from '../components/ui/cursor-list-footer';
+import { ListState } from '../components/ui/list-state';
+import { isAuthorityError } from '../lib/list-authority';
 import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { SegmentedControl } from '../components/ui/view-switch';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Check, CheckSquare2, Circle, Clock3, Plus, RefreshCw, RotateCcw, Search, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
 import { RecordTitleField } from '../components/record-title-field';
 import { useHousehold } from '../components/household-provider';
@@ -12,7 +17,7 @@ import { EmptyState } from '../components/ui/empty-state';
 import { PageHeader } from '../components/ui/page-header';
 import { apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
-import { queryModelRecords, type CanonicalQueryFilter, type CanonicalQueryPage } from '../lib/canonical-query';
+import { queryModelRecords, type CanonicalQueryFilter } from '../lib/canonical-query';
 
 type TaskRecord = {
   id: string;
@@ -87,8 +92,6 @@ function dueLabel(task: TaskRecord, today: string) {
 export function TasksPage() {
   const { currentFamily, members, loading: householdLoading } = useHousehold();
   const [tab, setTab] = useState<Tab>('pending');
-  const [tasks, setTasks] = useState<TaskRecord[]>([]);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [queryInput, setQueryInput] = useState('');
@@ -96,7 +99,6 @@ export function TasksPage() {
   const [assigneeFilter, setAssigneeFilter] = useState('');
   const [dueFilter, setDueFilter] = useState<DueFilter>('all');
   const [filterOpen, setFilterOpen] = useState(false);
-  const requestGeneration = useRef(0);
   const [editing, setEditing] = useState<TaskRecord | null>(null);
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -104,13 +106,7 @@ export function TasksPage() {
   const canWrite = currentFamily ? currentFamily.role !== 'viewer' : false;
   const today = currentFamily ? dateInZone(currentFamily.timezone) : '';
 
-  const loadTasks = useCallback(async () => {
-    const generation = ++requestGeneration.current;
-    if (!currentFamily) {
-      setTasks([]);
-      return;
-    }
-
+  const list=useCursorList<TaskRecord,string>({queryKey:JSON.stringify([currentFamily?.id,currentFamily?.timezone,query,tab,assigneeFilter,dueFilter,today]),revision:refreshToken,enabled:!!currentFamily,authorityError:isAuthorityError,errorMessage:e=>messageOf(e,'无法加载家庭待办'),load:cursor=>{
     const filters: CanonicalQueryFilter[] = [
       { field: 'status', op: 'eq', value: tab },
     ];
@@ -129,50 +125,17 @@ export function TasksPage() {
           kind: 'local_date_window',
           startDate: today,
           endDateExclusive: addDateDays(today, 7),
-          timezone: currentFamily.timezone,
+          timezone: currentFamily!.timezone,
         },
       });
     } else if (dueFilter === 'none') {
       filters.push({ field: 'dueDate', op: 'isNull' });
     }
 
-    setTasks([]);
-    setLoading(true);
-    setError(null);
-    try {
-      const items: TaskRecord[] = [];
-      let cursor: string | null = null;
-      do {
-        const page: CanonicalQueryPage<TaskRecord> = await queryModelRecords<TaskRecord>(currentFamily.id, 'task', {
-          ...(query ? { search: { text: query } } : {}),
-          filter: { and: filters },
-          sort: [{
-            field: tab === 'pending' ? 'dueDate' : 'updatedAt',
-            direction: tab === 'pending' ? 'asc' : 'desc',
-          }],
-          page: { limit: 200, cursor },
-        });
-        if (generation !== requestGeneration.current) return;
-        items.push(...page.items);
-        cursor = page.nextCursor;
-      } while (cursor);
-      if (generation === requestGeneration.current) setTasks(items);
-    } catch (cause) {
-      if (generation === requestGeneration.current) {
-        setTasks([]);
-        setError(messageOf(cause, '无法加载家庭待办'));
-      }
-    } finally {
-      if (generation === requestGeneration.current) setLoading(false);
-    }
-  }, [currentFamily, query, tab, assigneeFilter, dueFilter, today]);
 
-  useEffect(() => {
-    void refreshToken;
-    void loadTasks();
-    return () => { requestGeneration.current += 1; };
-  }, [loadTasks, refreshToken]);
-
+    return queryModelRecords<TaskRecord>(currentFamily!.id,'task',{...(query?{search:{text:query}}:{}),filter:{and:filters},sort:[{field:tab==='pending'?'dueDate':'updatedAt',direction:tab==='pending'?'asc':'desc'}],page:{limit:20,cursor}});
+  }});
+  const tasks=list.items,loading=!list.loaded||list.loading;
   useEffect(() => {
     setEditing(null);
     setDraft(null);
@@ -318,9 +281,9 @@ export function TasksPage() {
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <SegmentedControl label="待办状态" value={tab} options={[{value:'pending',label:'未完成'},{value:'completed',label:'已完成'}]} onChange={value=>{setTab(value);if(value==='completed'&&dueFilter==='overdue')setDueFilter('all');}}/>
-              <RefreshButton loading={loading} onRefresh={()=>setRefreshToken(v=>v+1)}/>
+              <RefreshButton loading={loading} disabled={list.more||saving||!!draft} onRefresh={()=>setRefreshToken(v=>v+1)}/>
             </div>
-            {filterOpen ? <div id="task-search-filters" className="space-y-3 rounded-3xl bg-white p-3 shadow-sm ring-1 ring-stone-200/80 sm:p-4">
+            {filterOpen ? <FilterPanel id="task-search-filters">
             <form onSubmit={submitSearch} className="flex min-w-0 items-center gap-2" role="search">
               <label className="relative min-w-0 flex-1">
                 <span className="sr-only">搜索家庭待办</span>
@@ -374,13 +337,13 @@ export function TasksPage() {
                 </button>
               ) : null}
             </div>
-            </div> : null}
+            </FilterPanel> : null}
           </div>
 
           {error ? <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-100">{error}</div> : null}
 
-          {loading && !tasks.length ? <Card className="grid min-h-52 place-items-center p-8 text-sm text-stone-500">正在加载待办…</Card> : null}
-          {!loading && !tasks.length ? (
+          <ListState loading={!list.loaded} error={list.error} retry={()=>setRefreshToken(v=>v+1)}/>
+          {!loading && !list.error && !tasks.length ? (
             <EmptyState
               icon={<CheckSquare2 className="size-5" />}
               title={query || assigneeFilter || dueFilter !== 'all' ? '没有找到匹配的待办' : tab === 'pending' ? '暂时没有未完成待办' : '暂时没有已完成待办'}
@@ -395,7 +358,7 @@ export function TasksPage() {
               <section key={section.key}>
                 <div className="mb-2 flex items-center gap-2 px-1">
                   <h2 className="text-sm font-semibold text-stone-700">{section.title}</h2>
-                  <span className="text-xs text-stone-400">{section.items.length}</span>
+                  <span className="text-xs text-stone-400">{section.items.length}{list.cursor?" · 已加载":""}</span>
                 </div>
                 <Card className="divide-y divide-stone-100 overflow-hidden">
                   {section.items.map((task) => (
@@ -414,6 +377,7 @@ export function TasksPage() {
               </section>
             ))}
           </div>
+          <CursorListFooter loaded={list.loaded&&!list.error&&(tasks.length>0||list.cursor!==null)} hasMore={list.cursor!==null} loading={list.more} error={list.moreError} enabled={!list.loading&&!saving&&!draft} onMore={()=>void list.loadMore()}/>
         </>
       )}
 

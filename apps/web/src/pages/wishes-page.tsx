@@ -1,6 +1,11 @@
+import { useCursorList } from '../lib/use-cursor-list';
+import { CursorListFooter } from '../components/ui/cursor-list-footer';
+import { ListState } from '../components/ui/list-state';
+import { isAuthorityError } from '../lib/list-authority';
+import { SegmentedControl } from '../components/ui/view-switch';
 import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Gift, Plus, RotateCcw, Sparkles, Trash2, UserRound, X } from 'lucide-react';
 import { RecordTitleField } from '../components/record-title-field';
 import { useHousehold } from '../components/household-provider';
@@ -11,7 +16,7 @@ import { Card } from '../components/ui/card';
 import { EmptyState } from '../components/ui/empty-state';
 import { apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
-import { queryModelRecords, type CanonicalQueryPage } from '../lib/canonical-query';
+import { queryModelRecords } from '../lib/canonical-query';
 
 type WishStatus = 'open' | 'fulfilled';
 type WishRecord = {
@@ -54,8 +59,6 @@ function payload(draft: WishDraft) {
 export function WishesPage() {
   const { currentFamily, members, user, loading: householdLoading } = useHousehold();
   const [tab, setTab] = useState<Tab>('open');
-  const [wishes, setWishes] = useState<WishRecord[]>([]);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [editing, setEditing] = useState<WishRecord | null>(null);
@@ -65,42 +68,8 @@ export function WishesPage() {
   const currentPersonId = members.find((member) => member.userId === user?.id)?.personId ?? null;
   const canWrite = Boolean(currentFamily && currentFamily.role !== 'viewer' && currentPersonId);
 
-  const loadWishes = useCallback(async () => {
-    if (!currentFamily) {
-      setWishes([]);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const items: WishRecord[] = [];
-      let cursor: string | null = null;
-      do {
-        const page: CanonicalQueryPage<WishRecord> = await queryModelRecords<WishRecord>(currentFamily.id, 'wish', {
-          filter: { field: 'status', op: 'eq', value: tab },
-          sort: [{
-            field: tab === 'fulfilled' ? 'updatedAt' : 'desiredDate',
-            direction: tab === 'fulfilled' ? 'desc' : 'asc',
-          }],
-          page: { limit: 200, cursor },
-        });
-        items.push(...page.items);
-        cursor = page.nextCursor;
-      } while (cursor);
-      setWishes(items);
-    } catch (cause) {
-      setWishes([]);
-      setError(messageOf(cause, '无法加载许愿池'));
-    } finally {
-      setLoading(false);
-    }
-  }, [currentFamily, tab]);
-
-  useEffect(() => {
-    void refreshToken;
-    void loadWishes();
-  }, [loadWishes, refreshToken]);
-
+  const list=useCursorList<WishRecord,string>({queryKey:JSON.stringify([currentFamily?.id,tab]),revision:refreshToken,enabled:!!currentFamily,authorityError:isAuthorityError,errorMessage:e=>messageOf(e,'无法加载许愿池'),load:cursor=>queryModelRecords<WishRecord>(currentFamily!.id,'wish',{filter:{field:'status',op:'eq',value:tab},sort:[{field:tab==='fulfilled'?'updatedAt':'desiredDate',direction:tab==='fulfilled'?'desc':'asc'}],page:{limit:20,cursor}})});
+  const wishes=list.items,loading=!list.loaded||list.loading;
   useEffect(() => {
     setEditing(null);
     setDraft(null);
@@ -201,16 +170,14 @@ export function WishesPage() {
       {!currentFamily ? <Card className="grid min-h-72 place-items-center p-8 text-sm text-stone-500">请先创建或加入一个家庭。</Card> : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-2xl bg-stone-100 p-1">
-              <button type="button" className={`rounded-xl px-4 py-2 text-sm font-medium ${tab === 'open' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500'}`} onClick={() => setTab('open')}>愿望</button>
-              <button type="button" className={`rounded-xl px-4 py-2 text-sm font-medium ${tab === 'fulfilled' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500'}`} onClick={() => setTab('fulfilled')}>已实现</button>
-            </div>
-            <RefreshButton loading={loading} onRefresh={()=>setRefreshToken(v=>v+1)}/>
+            <SegmentedControl label="愿望状态" value={tab} options={[{value:'open',label:'愿望'},{value:'fulfilled',label:'已实现'}]} onChange={setTab}/>
+            <RefreshButton loading={loading} disabled={list.more||saving||!!draft} onRefresh={()=>setRefreshToken(v=>v+1)}/>
           </div>
 
           {error ? <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-100">{error}</div> : null}
           {!currentPersonId ? <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800 ring-1 ring-amber-100">暂时无法确认你在这个家庭中的身份，目前只能查看愿望。请尝试重新登录。</div> : null}
-          {!loading && !wishes.length ? (
+          <ListState loading={!list.loaded} error={list.error} retry={()=>setRefreshToken(v=>v+1)}/>
+          {!loading && !list.error && !wishes.length ? (
             <EmptyState
               icon={<Gift className="size-5" />}
               title={tab === 'open' ? '还没有等待实现的愿望' : '还没有实现的愿望'}
@@ -234,6 +201,7 @@ export function WishesPage() {
               />
             ))}
           </div>
+          <CursorListFooter loaded={list.loaded&&!list.error&&(wishes.length>0||list.cursor!==null)} hasMore={list.cursor!==null} loading={list.more} error={list.moreError} enabled={!list.loading&&!saving&&!draft} onMore={()=>void list.loadMore()}/>
         </>
       )}
 

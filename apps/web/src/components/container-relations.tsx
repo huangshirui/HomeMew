@@ -1,3 +1,5 @@
+import { Tabs } from './ui/view-switch';
+import { RefreshButton } from './ui/refresh-button';
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowUpRight, CalendarClock, CalendarDays, CheckSquare, Link2, Pencil, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import { Button } from '../components/ui/button';
@@ -576,14 +578,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
         <Button variant="secondary" onClick={openPicker}><Link2 className="size-4" /> 关联已有内容</Button>
         {modelKey === 'activity' && onEdit ? <Button variant="ghost" onClick={onEdit}><Users className="size-4" /> 管理参与人</Button> : null}
       </div> : null}
-      {mode === 'page' ? <div role="tablist" aria-label="详情内容" className="flex flex-wrap gap-2 border-b border-stone-100 pb-3">
-        {(modelKey === 'activity' ? [['overview','概览'],['events','日程'],['tasks','待办'],['more','更多内容']]
-          : modelKey === 'goal' ? [['overview','概览'],['tasks','行动计划'],['more','相关内容']]
-          : [['overview','概览'],['more','相关内容']] as string[][]).map(([value,label]) =>
-          <button key={value} role="tab" type="button" aria-selected={tab === value}
-            onClick={() => setTab(value as typeof tab)}
-            className={`rounded-lg px-4 py-2 text-sm ${tab === value ? 'bg-emerald-100 font-semibold text-emerald-800' : 'text-stone-500 hover:bg-stone-50'}`}>{label}</button>)}
-      </div> : null}
+      {mode==='page'?<div className="flex items-center gap-3"><div className="min-w-0 flex-1"><Tabs label="详情内容" value={tab} options={(modelKey==='activity'?[['overview','概览'],['events','日程'],['tasks','待办'],['more','更多内容']]:modelKey==='goal'?[['overview','概览'],['tasks','行动计划'],['more','相关内容']]:[['overview','概览'],['more','相关内容']]).map(([value,label])=>({value:value as typeof tab,label}))} onChange={setTab}/></div><RefreshButton label="刷新关联内容" loading={loading} disabled={working} onRefresh={()=>void refreshRelations()}/></div>:null}
       {error ? <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
 
       {modelKey === 'activity' && (mode === 'modal' || tab === 'overview' || tab === 'more') ? <section className="space-y-3">

@@ -1,8 +1,11 @@
 import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { FileUploadField } from '../components/ui/file-upload-field';
+import { CursorListFooter } from '../components/ui/cursor-list-footer';
+import { ListState } from '../components/ui/list-state';
+import { isAuthorityError } from '../lib/list-authority';
 import { Tabs } from '../components/ui/view-switch';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Activity, ChevronRight, FileText, HeartPulse, Ruler, Scale, Plus, Settings2, CalendarDays, Stethoscope, Upload, X, Ellipsis } from 'lucide-react';
 import { PageHeader } from '../components/ui/page-header';
 import { DocumentPreview } from '../components/ui/document-preview';
@@ -29,7 +32,11 @@ function message(error: unknown) {
   if (error instanceof ApiError && error.status === 409) return '记录已更新，请刷新后再操作。';
   return '操作未完成，请重试或检查当前权限。';
 }
-function useHealthList<T extends HealthRecord>(spaceId: string, model: HealthModel, personId: string, metricId?: string, timezone = 'UTC', options:HealthQueryOptions={}, enabled=true) {
+const HealthRefreshContext=createContext(0);
+function useHealthList<T extends HealthRecord>(spaceId: string, model: HealthModel, personId: string, metricId?: string, timezone = 'UTC', options:HealthQueryOptions={}, enabled=true,verifiedRevision?:number) {
+  const refreshContext=useContext(HealthRefreshContext);
+  const revision=verifiedRevision??refreshContext;
+  const [moreLoading,setMoreLoading]=useState(false),[moreError,setMoreError]=useState('');
   const [items, setItems] = useState<T[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(enabled);
@@ -41,8 +48,8 @@ function useHealthList<T extends HealthRecord>(spaceId: string, model: HealthMod
   const request = async (next: string | null, append: boolean) => {
     if(!enabled)return;
     const id = ++generation.current;
-    setLoading(true); setError('');
-    if (!append) { setItems([]); setCursor(null); }
+    setLoading(true);setMoreLoading(append);setError('');setMoreError('');
+    if (!append&&loadedScope!==scope) { setItems([]); setCursor(null); }
     const key=scope+':'+(next??'first');
     const promise=pending.current?.key===key?pending.current.promise:readHealthPage<T>(spaceId, model, personId, next, metricId, timezone,options);
     pending.current={key,promise};
@@ -53,19 +60,22 @@ function useHealthList<T extends HealthRecord>(spaceId: string, model: HealthMod
       setItems(previous => append ? [...previous, ...result.items.filter(item => !previous.some(p => p.id === item.id))] : result.items);
       setCursor(result.nextCursor);setLoadedScope(scope);
     } catch (cause) {
-      if (id === generation.current) {setItems([]);setCursor(null);setLoadedScope(scope);setError(message(cause));}
+      if (id === generation.current) {
+        if(isAuthorityError(cause)||loadedScope!==scope||(cause instanceof Error&&cause.message==='成员记录范围不匹配')){setItems([]);setCursor(null);setLoadedScope(scope);setError(message(cause));}
+        else if(append)setMoreError(message(cause));else setError(message(cause));
+      }
     } finally {
       if(pending.current?.promise===promise)pending.current=null;
-      if (id === generation.current) setLoading(false);
+      if (id === generation.current) {setLoading(false);setMoreLoading(false);}
     }
   };
   useEffect(() => {
     if(enabled)void request(null, false);
-    else {setItems([]);setCursor(null);setLoading(false);setError('');}
+    else {setItems([]);setCursor(null);setLoadedScope('');setLoading(false);setMoreLoading(false);setError('');setMoreError('');}
     return () => { generation.current += 1; };
-  }, [scope,enabled]);
+  }, [scope,enabled,revision]);
   const ready=enabled&&loadedScope===scope;
-  return { items:ready?items:EMPTY_HEALTH_ROWS, loading:enabled&&(!ready||loading), error:ready?error:'', cursor:ready?cursor:null, reload: () => request(null, false), more: () => !loading&&cursor?request(cursor, true):undefined };
+  return { items:ready?items:EMPTY_HEALTH_ROWS, loading:enabled&&(!ready||loading), error:ready?error:'', cursor:ready?cursor:null, moreLoading:ready&&moreLoading, moreError:ready?moreError:'', reload: () => request(null, false), more: () => !loading&&cursor?request(cursor, true):undefined };
 }
 type MetricList=ReturnType<typeof useHealthList<HealthMetric>>;
 function modelAccess(models:HealthRuntimeModel[],model:HealthModel,access:'read'|'write') {return models.some(m=>m.key===model&&m.access.includes(access));}
@@ -75,14 +85,13 @@ function RecordMenu({edit,remove,disabled}:{edit:()=>void;remove:()=>void;disabl
   useEffect(()=>{if(!open)return;const outside=(e:PointerEvent)=>{if(!root.current?.contains(e.target as Node))setOpen(false);};const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')setOpen(false);};document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};},[open]);
   return <div ref={root} className="relative shrink-0"><button type="button" aria-label="更多操作" aria-expanded={open} className="rounded-lg p-2 text-stone-500 hover:bg-stone-100" disabled={disabled} onClick={()=>setOpen(v=>!v)}><Ellipsis className="size-5"/></button>{open?<div className="absolute right-0 z-10 w-28 rounded-xl border border-stone-200 bg-white p-1 shadow-lg"><button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-stone-50" onClick={()=>{setOpen(false);edit();}}>编辑</button><button className="block w-full rounded-lg px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50" onClick={()=>{setOpen(false);remove();}}>删除</button></div>:null}</div>;
 }
-function ListStatus({ loading, error, empty, retry, more, cursor }: {
-  loading: boolean; error: string; empty: boolean; retry: () => void; more?: () => void; cursor?: string | null;
+function ListStatus({ loading, error, empty, retry, more, cursor, moreLoading=false, moreError='' }: {
+  loading: boolean; error: string; empty: boolean; retry: () => void; more?: () => void; cursor?: string | null; moreLoading?:boolean; moreError?:string;
 }) {
   return <div className="space-y-2 text-sm text-stone-500">
-    {error ? <p role="alert">{error} <button className={button} onClick={retry}>重试</button></p> : null}
-    {loading ? <p role="status">正在加载…</p> : null}
-    {!loading && !error && empty ? <p>暂无记录</p> : null}
-    {!loading && !error && cursor && more ? <button className={button} onClick={more}>加载更多</button> : null}
+    <ListState loading={loading&&empty} error={error} retry={retry}/>
+    {!loading&&!error&&empty?<p className="text-center">暂无记录</p>:null}
+    {more&&<CursorListFooter loaded={!error&&(!empty||!!cursor)} hasMore={!!cursor} loading={moreLoading} error={moreError} enabled={!loading} onMore={more}/>}
   </div>;
 }
 function Dialog({ title, children, close, busy }: { title: string; children: ReactNode; close: () => void; busy: boolean }) {
@@ -168,7 +177,7 @@ function Measurements({ spaceId, personId, metric, timezone, writable }: { space
   return <section className={panel+' space-y-4'}>
     <div className="flex items-start justify-between gap-3"><div><p className="text-sm font-medium text-stone-500">{metric.name} · 最近一次（所选时段）</p><div className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">{latest?observationValue(latest):'—'} <span className="text-sm font-normal text-stone-500">{latest?.unit??metric.defaultUnit??''}</span></div><p className={muted}>{latest?.observedDate??'暂无测量'}{delta!==null?' · 较上次 '+(delta>0?'+':'')+Number(delta.toPrecision(5))+' '+(latest?.unit??''):''}</p></div>{writable&&!list.error&&!list.loading?<button className={primary+' flex shrink-0 items-center gap-1'} onClick={()=>setEditing('new')}><Plus className="size-4"/>记录测量</button>:null}</div>
     <div className="flex flex-wrap gap-1 rounded-xl bg-stone-100 p-1">{[[90,'近90天'],[365,'近一年'],[0,'全部']].map(([n,label])=><button key={n} aria-pressed={range===n} className={'flex-1 rounded-lg px-2 py-2 text-xs '+(range===n?'bg-white font-semibold text-emerald-800 shadow-sm':'text-stone-500')} onClick={()=>setRange(Number(n))}>{label}</button>)}</div>
-    {!list.loading&&!list.error&&metric.valueType==='number'?<Trend rows={list.items}/>:null}
+    {!list.error&&list.items.length>0&&metric.valueType==='number'?<Trend rows={list.items}/>:null}
     <div className="flex items-center justify-between border-b border-stone-100 pb-2"><h3 className="font-semibold">测量记录</h3><span className={muted}>已加载 {list.items.length} 条{list.cursor?' · 还有更多':''}</span></div>
     {list.items.map(r=><div key={r.id} className="flex items-center gap-3 border-b border-stone-100 py-2 text-sm"><div className="min-w-0 flex-1"><p className="text-stone-600">{r.observedDate}</p>{r.notes?<p className="truncate text-xs text-stone-500">{r.notes}</p>:null}</div><strong className="tabular-nums">{observationValue(r)} {r.unit}</strong>{writable&&r.subjectPersonId===personId?<RecordMenu disabled={deleting} edit={()=>setEditing(r)} remove={()=>void remove(r)}/>:null}</div>)}
     {mutationError?<p role="alert" className="text-sm text-red-700">{mutationError}</p>:null}
@@ -356,28 +365,31 @@ function HealthWorkspace() {
   const spaceId=currentFamily?.id??'';
   const [personId,setPersonId]=useState(''),[tab,setTab]=useState<Tab>('概览'),[selectedMetric,setSelectedMetric]=useState('');
   const [models,setModels]=useState<HealthRuntimeModel[]>([]),[accessLoading,setAccessLoading]=useState(true),[accessError,setAccessError]=useState(''),[revision,setRevision]=useState(0);
-  useEffect(()=>{let active=true;setModels([]);setAccessLoading(true);setAccessError('');
-    if(!spaceId){setAccessLoading(false);return;}
-    void readHealthRuntime(spaceId).then(m=>{if(active)setModels(m);}).catch(cause=>{if(active)setAccessError(message(cause));}).finally(()=>{if(active)setAccessLoading(false);});
+  const [verifiedSpace,setVerifiedSpace]=useState(''),[verifiedRevision,setVerifiedRevision]=useState(0);
+  useEffect(()=>{let active=true;setAccessLoading(true);setAccessError('');
+    if(!spaceId){setModels([]);setVerifiedSpace('');setAccessLoading(false);return;}
+    if(verifiedSpace!==spaceId)setModels([]);
+    void readHealthRuntime(spaceId).then(m=>{if(active){setModels(m);setVerifiedSpace(spaceId);setVerifiedRevision(revision);}}).catch(cause=>{if(active){setModels([]);setVerifiedSpace('');setAccessError(message(cause));}}).finally(()=>{if(active)setAccessLoading(false);});
     return()=>{active=false;};
   },[spaceId,revision]);
   // Definitions are family-wide, not per Person; only one mounted list per workspace.
-  const metrics=useHealthList<HealthMetric>(spaceId,'health_metric','',undefined,'UTC',{limit:40},!accessLoading&&!accessError&&modelAccess(models,'health_metric','read'));
+  const accessReady=verifiedSpace===spaceId&&!accessError;
+  const metrics=useHealthList<HealthMetric>(spaceId,'health_metric','',undefined,'UTC',{limit:40},accessReady&&modelAccess(models,'health_metric','read'),verifiedRevision);
   const choices=members.filter(m=>!!m.personId&&/^per_[A-Za-z0-9_-]+$/.test(m.personId));
   const selected=choices.find(m=>m.personId===personId)??choices.find(m=>m.userId===user?.id)??choices[0];
-  const read=(model:HealthModel)=>modelAccess(models,model,'read'),write=(model:HealthModel)=>currentFamily?.role!=='viewer'&&modelAccess(models,model,'write');
+  const read=(model:HealthModel)=>modelAccess(models,model,'read'),write=(model:HealthModel)=>!accessLoading&&currentFamily?.role!=='viewer'&&modelAccess(models,model,'write');
   const eventSchema=models.find(m=>m.key==='health_event'),documentSchema=models.find(m=>m.key==='health_document');
-  const effectiveModels=currentFamily?.role==='viewer'?models.map(m=>({...m,access:m.access.filter(a=>a!=='write'&&a!=='manage')})):models;
+  const effectiveModels=currentFamily?.role==='viewer'||accessLoading?models.map(m=>({...m,access:m.access.filter(a=>a!=='write'&&a!=='manage')})):models;
   return <div className="space-y-4"><PageHeader title="健康"/>
     {!currentFamily||!selected?.personId?<Empty>{loading?'正在加载家庭成员…':'请选择有有效成员身份的家庭。'}</Empty>:<>
       <section aria-label="选择家庭成员" className="flex flex-wrap gap-2 sm:gap-3">{choices.map(m=><button key={m.id} aria-pressed={selected.personId===m.personId} className={'flex min-w-16 max-w-28 flex-col items-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:text-sm '+(selected.personId===m.personId?'bg-emerald-50 font-semibold text-emerald-900':'text-stone-600 hover:bg-stone-100')} onClick={()=>setPersonId(m.personId??'')}><MemberAvatar member={m} className={'size-11 text-base '+(selected.personId===m.personId?'bg-emerald-100 ring-2 ring-emerald-600 ring-offset-2 ring-offset-emerald-50':'bg-stone-200 text-stone-600')}/><span className="max-w-full truncate">{m.userId===user?.id?'我':m.displayName||'家庭成员'}</span></button>)}</section>
       <div className="flex items-center gap-3"><div className="min-w-0 flex-1"><Tabs label="健康模块" value={tab} options={tabs.map(t=>({value:t,label:tabLabels[t]}))} onChange={setTab}/></div><RefreshButton label="刷新健康数据" loading={accessLoading||metrics.loading} onRefresh={()=>setRevision(v=>v+1)}/></div>
-      {accessLoading?<Empty>正在读取健康权限…</Empty>:accessError?<Empty>{accessError} <button className={button} onClick={()=>setRevision(v=>v+1)}>重试</button></Empty>:<div key={currentFamily.id+':'+selected.personId+':'+tab+':'+revision}>
+      {accessError?<Empty>{accessError} <button className={button} onClick={()=>setRevision(v=>v+1)}>重试</button></Empty>:!accessReady?<Empty>正在读取健康权限…</Empty>:<HealthRefreshContext.Provider value={verifiedRevision}><div key={currentFamily.id+':'+selected.personId+':'+tab}>
         {tab==='概览'?<Overview spaceId={spaceId} personId={selected.personId} timezone={currentFamily.timezone} metrics={metrics} models={effectiveModels} go={setTab} selectMetric={setSelectedMetric}/>
         :tab==='健康指标'?(read('health_metric')&&read('health_observation')?<Metrics spaceId={spaceId} personId={selected.personId} timezone={currentFamily.timezone} metrics={metrics} selected={selectedMetric} setSelected={setSelectedMetric} canMeasure={write('health_observation')} canManage={write('health_metric')}/>:<Empty>当前没有健康指标访问权限。</Empty>)
         :tab==='健康事件'?(eventSchema&&read('health_event')?<Events spaceId={spaceId} personId={selected.personId} timezone={currentFamily.timezone} writable={write('health_event')} schema={eventSchema}/>:<Empty>当前没有健康事件访问权限。</Empty>)
         :documentSchema&&read('health_document')?<Documents spaceId={spaceId} personId={selected.personId} timezone={currentFamily.timezone} writable={write('health_document')} schema={documentSchema}/>:<Empty>当前没有健康档案访问权限。</Empty>}
-      </div>}
+      </div></HealthRefreshContext.Provider>}
     </>}
   </div>;
 }
