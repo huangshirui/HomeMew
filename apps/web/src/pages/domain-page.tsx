@@ -1,3 +1,4 @@
+import { FilterPanel } from '../components/ui/filter-panel';
 import { useCursorList } from '../lib/use-cursor-list';
 import { CursorListFooter } from '../components/ui/cursor-list-footer';
 import { ListState } from '../components/ui/list-state';
@@ -247,7 +248,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
   return <div className="space-y-4">
     {!detailMode ? <PageHeader title={spec.title} mobileActions={<>
       {modelKey === 'activity' ? <Button variant="secondary" size="icon" className="size-10"
-        onClick={() => setActivityFilterOpen(value => !value)} aria-expanded={activityFilterOpen}
+        onClick={() => setActivityFilterOpen(value => !value)} aria-expanded={activityFilterOpen} aria-controls="activity-search-filters"
         aria-label={activityFiltersActive ? '搜索与筛选（已启用）' : '搜索与筛选'} title="搜索与筛选">
         <SlidersHorizontal className="size-4" />
       </Button> : null}
@@ -261,7 +262,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
       {canCreate ? <Button variant="primary" onClick={newRecord}><Plus className="size-4" /> 新建{spec.title}</Button> : null}
     </PageHeader> : <PageHeader title={spec.title+'详情'} mobileBackTo={listPath}><Button variant="ghost" onClick={()=>navigate(listPath)}>返回{spec.title}</Button></PageHeader>}
     {!detailMode&&currentFamily&&<div className="flex items-center justify-between gap-3"><div className="min-w-0">{!detailMode && modelKey === 'activity' ? <SegmentedControl label="活动状态" value={activityStatus} options={ACTIVITY_STATUS_OPTIONS.map(({key,label})=>({value:key,label}))} onChange={setActivityStatus}/> : null}{!detailMode && (modelKey === 'goal' || modelKey === 'habit') ? <SegmentedControl label="记录状态" value={statusFilter} options={(['active','paused',...(modelKey === 'goal' ? ['achieved','abandoned'] : ['ended'])] as Status[]).map(key=>({value:key,label:statusText[key]}))} onChange={setStatusFilter}/> : null}</div><RefreshButton loading={loading||list.more} disabled={busy||!!draft} onRefresh={()=>setRefresh(v=>v+1)}/></div>}
-    {!detailMode && modelKey === 'activity' && activityFilterOpen ? <div className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
+    {!detailMode && modelKey === 'activity' && activityFilterOpen ? <FilterPanel id="activity-search-filters" className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
       <label className={field}>搜索活动
         <span className="relative block"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-stone-400" />
           <input type="search" aria-label="搜索活动" placeholder="搜索活动名称或说明" className={`${inputClass} pl-9`} value={activitySearchInput}
@@ -274,7 +275,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
       </label>
       <p className="text-xs text-stone-500 sm:self-end">“当前”包含尚未排期、或日期范围覆盖今天的活动；需要明确结束时可切换“已结束”查看历史。</p>
       {activityFiltersActive ? <button type="button" className="w-fit text-xs text-emerald-700 hover:underline" onClick={() => { setActivitySearchInput(''); setActivitySearch(''); setActivityPerson(''); setActivityStatus('active'); }}>清除筛选</button> : null}
-    </div> : null}
+    </FilterPanel> : null}
     {error ? <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
     {!detailMode&&currentFamily&&<ListState loading={!list.loaded} error={list.error} retry={()=>setRefresh(v=>v+1)}/>}
     {detailMode ? !currentFamily ? <Card className="p-6 text-sm text-stone-500">请先选择家庭。</Card>
