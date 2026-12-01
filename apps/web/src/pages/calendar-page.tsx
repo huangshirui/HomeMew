@@ -287,7 +287,7 @@ export function CalendarPage() {
   const [draft, setDraft] = useState<EventDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const canWrite = currentFamily ? currentFamily.role !== 'viewer' : false;
-  useModalScrollLock(Boolean(draft || expandedDay));
+  useModalScrollLock(Boolean(expandedDay));
 
   const gridDays = useMemo(
     () => view === 'month' ? monthGrid(month) : Array.from({ length: 7 }, (_, index) => addDays(weekStart, index)),
