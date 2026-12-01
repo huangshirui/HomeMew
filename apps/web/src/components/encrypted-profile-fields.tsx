@@ -31,7 +31,7 @@ export function EncryptedProfileFields({spaceId,modelKey,recordId,version,cipher
   const active=(g:number)=>g===crypto.generation.current;
   function clearPlain(){setPassword('');setText('');setRevealed(false);setEditing(false);setFile(null);setBusy(false);}
   function lock(){crypto.lock();clearPlain();setError('');}
-  useEffect(()=>{if(!crypto.unlocked){setText('');setRevealed(false);setEditing(false);setFile(null);setBusy(false);}},[crypto.unlocked]);
+  useEffect(()=>{setPassword('');setText('');setRevealed(false);setEditing(false);setFile(null);setBusy(false);},[crypto.lockEpoch]);
   async function unlock(e:FormEvent){e.preventDefault();if(crypto.unlocking||!password)return;const p=password;setPassword('');setError('');
     try{await crypto.unlock(p);}
     catch{setError('无法解锁。请检查空间是否已在 LifeSpace 账户中心启用加密、密码及当前权限。');}
