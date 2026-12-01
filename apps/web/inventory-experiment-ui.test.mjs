@@ -83,7 +83,7 @@ test('inventory inherits HomeMew mobile header and on-demand filters',()=>{
   assert.match(page, /!typeMode&&filterOpen/);
   assert.match(page, /mobileBackTo=\{recordId\|\|typeMode\?/);
   assert.match(page, /\/inventory\?view=types/);
-  assert.match(page, /variant="ghost" disabled=\{loading\|\|list.loading\|\|list.more\|\|busy\|\|taskBusy\|\|!!draft\}/);
+  assert.match(page, /<RefreshButton loading=\{loading\|\|list.loading\|\|list.more\} disabled=\{busy\|\|taskBusy\|\|!!draft\} onRefresh=\{refresh\}/);
 });
 test('inventory, Content and encrypted editors share responsive host modal',()=>{
   const wrapper=read('./src/components/ui/record-editor-modal.tsx');
