@@ -206,6 +206,8 @@ function InventoryScreen(){
   async function save(event:FormEvent){
     event.preventDefault();if(!space||!draft||!canEdit||uncertain)return;setBusy(true);setFormError('');
     try{
+      if(draft.model==='managed_thing'){await saveObject(draft);return;}
+      const data=cleanFields(draft);
       // V2: ThingType.key no longer exists. Preserve the Profile mapping of an existing type.
       if(draft.model==='thing_type'&&draft.row)delete data.profileModelKey;
       if(draft.model==='maintenance_plan'){
