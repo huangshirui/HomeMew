@@ -8,9 +8,9 @@ const container = readFileSync(new URL('./src/components/container-relations.tsx
 test('Goal and Habit default to active without an all-status tab or full collection filtering', () => {
   assert.match(page, /useState<Status>\('active'\)/);
   assert.match(page, /setStatusFilter\('active'\)/);
-  assert.match(page, /filter: \{ field: 'status' as const, op: 'eq' as const, value: statusFilter \}/);
+  assert.match(page, /filter:\{field:'status',op:'eq',value:statusFilter\}/);
   assert.doesNotMatch(page, /\['all','active','paused'/);
-  assert.match(page, /requestGeneration\.current/);
+  assert.match(page, /useCursorList<DomainRecord,string>/);
 });
 
 test('Activity Goal and Habit share actual container-detail links, respecting Habit owner permissions', () => {
