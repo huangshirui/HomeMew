@@ -8,29 +8,34 @@ Source: LifeSpace Staging published Model Registry, 2026-12-01. Production has n
 | managed_thing | 2 | inventory, typeRef contains, ownerPersonIds, expiry, Content enabled |
 | thing_type | 1 | category and optional profileModelKey |
 | device_profile | 2 | thingRef contains, device metadata |
-| credential_profile | 2 | thingRef contains, public issuer/dates; encrypted number/documents excluded until crypto integration |
-| online_account_profile | 2 | thingRef contains, provider/identifier/dates; encrypted password excluded |
+| credential_profile | 2 | thingRef contains, public issuer/dates; encrypted number/documents via canonical browser SDK |
+| online_account_profile | 2 | thingRef contains, provider/identifier/dates; encrypted password via canonical browser SDK |
 | maintenance_plan | 1 | thingRef contains, recurrence capability creates Task |
-| task | existing | subject entity_ref; current filter does not support subject |
+| task | 11 | exact tagged subject entity_ref contains, versioned complete/reopen |
 
 ## App manifest (experimental, not a new platform contract)
 ```json
-{"id":"homemew.inventory","host":"homemew-web","routes":["/inventory","/inventory/:recordId"],"scope":"current-family-space","modelVersions":{"managed_thing":2,"thing_type":1,"device_profile":2,"credential_profile":2,"online_account_profile":2,"maintenance_plan":1},"uses":["task"],"storage":"LifeSpace","authority":"existing HomeMew user session and Core authorization","views":["inventory","type-management","thing-detail","profile","maintenance-plan","create-task"],"release":"draft"}
+{"id":"homemew.inventory","host":"homemew-web","routes":["/inventory","/inventory/:recordId"],"scope":"current-family-space","modelVersions":{"managed_thing":2,"thing_type":1,"device_profile":2,"credential_profile":2,"online_account_profile":2,"maintenance_plan":1},"uses":["task@11"],"storage":"LifeSpace","authority":"existing HomeMew user session and Core authorization","views":["inventory","type-management","thing-detail","profile","maintenance-plan","create-task","record-content","encrypted-profile"],"release":"draft"}
 ```
-No new database, Worker, credential, generic Mini proxy, or platform change. Existing Web same-origin BFF, UI components, HouseholdProvider and Canonical Query are reused. Application never logs, sends, edits, or displays encrypted field values as plaintext. Only explicit allowed fields enter mutation DTO. Type assignment and profile mapping are fixed in this draft to avoid orphaned incompatible profiles. Client preflight for uniqueness is not a transactional platform guarantee. No automatic type creation or hidden grants. Status changes rather than parent deletion are provided in the draft.
+No new database, Worker, credential, generic Mini proxy, or platform change. Existing Web same-origin BFF, UI components, HouseholdProvider and Canonical Query are reused. Application never logs, persists in browser storage or sends plaintext encrypted-field values to the server. Authorized users explicitly unlock, view or edit locally; ciphertext only is submitted. Only explicit allowed fields enter mutation DTO. Type assignment and profile mapping are fixed in this draft to avoid orphaned incompatible profiles. Client preflight for uniqueness is not a transactional platform guarantee. No automatic type creation or hidden grants. Status changes rather than parent deletion are provided in the draft.
 
 ## Generation log / 生成记录
 1. Discover published versions and definitions, not historical planning docs. Four V2 models supersede V1; record relations use contains, not scalar eq.
-2. Check environment and application authority before generating operations. Staging app_homemew_staging has task write but no six inventory accesses. Production models absent.
+2. Check environment and application authority before generating operations. Initial read found missing six model grants. Follow-up confirmed Owner configured all six write accesses and Task V11 deployed; Staging schema 89 includes Content and encryption. Production model publication remains separate.
 3. Compose views around object, not separate CRUD for each model. Explicit profile allowlist drives forms. Preserve current family and date-only semantics, version on PATCH, and independent errors on related reads.
-4. Reuse shared API client, canonical query, nav, PageHeader, Button and Card. No dynamic code loader; source generation and review are deliberate first experiment.
+4. Reuse shared API client, canonical query, nav, PageHeader, Button and Card. Source generation and review are deliberate first experiment. Reuse RecordContent, RecurrenceEditor, source-Space crypto session hook and encrypted profile UI; no runtime arbitrary generated code loader.
 5. Build CI, preview and user acceptance before release. Document gaps rather than invent a fallback.
 
-## Gaps / release gates
-- Model access: owner must configure actual HomeMew Staging Application x Model Access and effective Space permissions through supported control plane, not D1 writes. Production publish and access separately before release.
-- Task reverse lookup: semantic relation generated_from goes Task -> MaintenancePlan; it is not Task.subject. No whole-family scan, fake subject filter or duplicate semantic relation. Verify platform reverse query support or request platform change separately.
-- Crypto: reviewed browser provider, SDK packaging, Space config/unlock/lock/expiry, header forwarding, ciphertext file transfer and integration tests required before allowing encrypted fields. Never downgrade to plaintext.
-- Content/icon: ordinary file operations and UI pending, separate encrypted document workflow.
-- Recurrence: draft can set daily or 30 days after completion; complete UX for recurrence modes and live Plan -> Task -> complete/skip tests pending.
-- Type/profile uniqueness: preflight alone does not prevent races; decide how to handle concurrent creates and type changes; no destructive cascades.
-- Draft UI needs responsive review, edit conflict recovery, full lifecycle acceptance, search/type/date filter/pagination verification, authorization/role denial, cross-family switching, and absence-of-model behavior. No stats based on partial pages. No deployment without explicit approval per accepted environment decision.
+## Integration update / 2026-12-01
+- Task V11: canonical query filter `{field:'subject',op:'contains',value:{kind:'record',modelKey:'managed_thing',recordId}}`; no full-family scan or duplicate Semantic Relation. Read failures are shown separately. Task actions carry the current version.
+- Content: parent-scoped text/link/file list/create/update/delete, entry version and cursor pagination. File begin/PUT/complete uses Content-specific parent route. Content remains unencrypted; sensitive documents must use the dedicated encrypted Profile field.
+- Crypto: actual platform is already available. Consume canonical SDK at LifeSpace commit `87d24693057fc1dd9d25d549993af729c4bf29b6`; build fetches six fixed files, verifies Git blob IDs, uses pinned hash-wasm 4.12.0 and esbuild 0.28.2, generates same-origin browser.mjs and worker assets. No runtime CDN, no copied SDK source in Git, no backend password or DEK. Build-time upstream availability is a new dependency; fail closed if unavailable. A separately versioned SDK package would be preferable for multiple consumers.
+- Use model-scoped envelope read, explicit local unlock; memory-only key, five-minute idle, pagehide/visibility hidden and component/family switch lock. Sensitive text and files use SDK lsenc1/lsf1 protocols, current record version, original file metadata and explicit encryption declaration. Current UI creates the nonsecret profile first, then adds encrypted fields; saves/refreshes relock. Download decrypted file as attachment, not executable in-app preview; plaintext file bytes are cleared best-effort, browser/OS downloads persist at user direction.
+- RecurrenceEditor: canonical calendar daily/weekly/monthly/yearly and after-completion intervals, validate selection, firstDueDate and endDate. Core remains sole task generator.
+- Cloudflare API read confirms staging R2 bucket `lifespace-staging-assets` has no CORS configuration (404 code 10059). Current direct signed browser PUT/GET requires CORS for the actual protected Preview origin; no CORS change made. Prefer configuring exact origin GET/PUT and Content-Type over introducing another binary relay; if platform owner chooses same-origin relay instead, it must preserve authenticated signed transfer and only handle ciphertext for encrypted fields.
+- First integrated candidate `01096b6cdf491bb7bbc5863c68e0a91fa27098e6`: Web tests/typecheck/build, backend and Mini CI passed. Recurrence follow-up `aef4dd36cace3914cf95b5e569ff8755f168f5b6`: Web and Backend succeeded, Mini was in progress at check time. No Preview/production deployment or user data mutation.
+
+## Remaining gates
+- Staging actual user/Space access, full CRUD, recurrence generation and task completion/skip, content and encrypted file round trip after CORS configuration, wrong password and lock/expiry tests, cross-family isolation, device/browser testing (including WASM and large-file client memory). CI includes static contract assertions, not live E2E.
+- Ordinary Record Presentation icon integration, full lifecycle/delete and UI polish remain follow-up. Type/profile uniqueness preflight is not transactional; changes to existing type assignments/profile mappings remain restricted.
+- Production publish models, deploy compatible Core Content/Task V11, configure access and exact production R2 origin separately. No production release without explicit approval.
