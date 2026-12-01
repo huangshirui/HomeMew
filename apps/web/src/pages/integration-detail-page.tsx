@@ -52,7 +52,7 @@ export function IntegrationDetailPage() {
   const { integrationId = '' } = useParams();
   const { currentFamily } = useHousehold();
   const toast=useToast();
-  const generation=useRef(0);
+  const generation=useRef(0),scopeGeneration=useRef(0);
   const [system, setSystem] = useState<ExternalSystem | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -80,11 +80,12 @@ export function IntegrationDetailPage() {
 
   useEffect(()=>{
     setSystem(null);setEditing(false);editingRef.current=false;setName('');setDescription('');setBusy(false);
-    void load();return()=>{generation.current++;};
+    void load();return()=>{generation.current++;scopeGeneration.current++;};
   },[currentFamily?.id,manager,integrationId]);
 
   async function saveMetadata() {
     if (!currentFamily || !manager || !system || system.id!==integrationId || busy || !name.trim()) return;
+    const scope=scopeGeneration.current;
     const g=++generation.current;
     setBusy(true);
     setError(null);
@@ -97,17 +98,20 @@ export function IntegrationDetailPage() {
           description,
         }),
       });
-      if(g!==generation.current)return;
-      setSystem(value);
+      if(scope!==scopeGeneration.current)return;
+      const concurrentRead=g!==generation.current;
+      generation.current++;
+      setSystem(old=>old&&old.id===value.id?{...old,displayName:value.displayName,description:value.description}:value);
       setName(value.displayName);
       setDescription(value.description ?? '');
-      setEditing(false);toast('外部系统信息已保存');
+      setEditing(false);editingRef.current=false;toast('外部系统信息已保存');
+      if(concurrentRead)await load({preserveContent:true});
     } catch (cause) {
-      if(g!==generation.current)return;
+      if(scope!==scopeGeneration.current)return;
       if(isAuthorityError(cause)){setSystem(null);setEditing(false);setName('');setDescription('');}
       setError(displayIntegrationError(cause, '保存外部系统信息失败'));
     } finally {
-      if(g===generation.current)setBusy(false);
+      if(scope===scopeGeneration.current)setBusy(false);
     }
   }
 
