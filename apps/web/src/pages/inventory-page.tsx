@@ -1,3 +1,4 @@
+import { ListState } from '../components/ui/list-state';
 import { RecordRow, RecordHeading, PropertyRow } from '../components/ui/record-presentation';
 import { RecordActionMenu } from '../components/ui/record-action-menu';
 import { FilterPanel } from '../components/ui/filter-panel';
@@ -309,8 +310,7 @@ function InventoryScreen({recordId,visible,externalRevision,onChanged,onOpenDeta
         {(reminders?.soon||expiry==='soon')&&<button type="button" aria-pressed={expiry==='soon'&&statusFilter==='active'} onClick={()=>toggleExpiry('soon')} className={'inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-amber-700 '+(expiry==='soon'&&statusFilter==='active'?'bg-amber-50 font-semibold':'hover:bg-amber-50')}><Clock className="size-3.5"/>30 天内到期</button>}
         {expiry!=='all'&&<button type="button" className="text-stone-500 hover:underline" onClick={()=>setExpiry('all')}>清除有效期筛选</button>}
       </div>}
-      {list.error&&<div role="alert" className="flex items-center justify-between gap-2 text-sm text-amber-800">{list.error}<Button variant="ghost" onClick={refresh}>重试</Button></div>}
-      {!list.loaded&&<Card className="space-y-3 p-5 animate-pulse" aria-label="正在加载物品">{[0,1,2].map(n=><div key={n} className="flex items-center gap-3"><div className="size-11 rounded-xl bg-stone-100"/><div className="h-4 w-1/2 rounded bg-stone-100"/></div>)}</Card>}
+      <ListState loading={!list.loaded} error={list.error} retry={refresh} label="物品"/>
       {list.loaded&&<Card className="divide-y divide-stone-100">{rows.map(r=><RecordRow key={r.id} to={'/inventory/'+encodeURIComponent(r.id)} onOpen={onOpenDetail} icon={r.presentation?.icon?<RecordIconMark icon={r.presentation.icon} spaceId={space} modelKey="managed_thing" recordId={r.id} className="text-2xl"/>:<Package className="size-5"/>} title={r.name} meta={<>{r.typeRef?(types.find(t=>t.id===r.typeRef)?.name??'类型不可用'):'未分类'} · {statuses[r.status??'']??r.status}{r.expiresOn?' · '+r.expiresOn:''}</>} trailing={<ExpiryMark date={r.expiresOn} today={today}/>}/>)}{!list.loading&&!list.error&&!rows.length&&<div className="space-y-3 p-8 text-center text-sm text-stone-500"><p>{filtersActive?'没有找到符合条件的物品。':'还没有物品记录。'}</p>{filtersActive?<button type="button" className="text-emerald-700" onClick={clearFilters}>清除筛选</button>:writable?<Button variant="primary" disabled={!canEdit||!!draft} onClick={()=>openThing()}><Plus className="size-4"/>新增物品</Button>:null}</div>}</Card>}
       {list.loading&&list.loaded&&<p className="text-center text-xs text-stone-500">正在刷新…</p>}
       <CursorListFooter loaded={list.loaded&&!list.error&&(rows.length>0||list.cursor!==null)} hasMore={list.cursor!==null} loading={list.more} error={list.moreError} enabled={visible&&!list.loading&&!busy&&!draft} onMore={()=>void list.loadMore()} endLabel="已显示全部物品"/></>}
