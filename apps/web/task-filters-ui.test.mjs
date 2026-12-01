@@ -40,7 +40,8 @@ test('task filter toolbar is mobile friendly and follows calendar search and fil
 test('overdue only applies to pending tasks and is not shown in completed tab', () => {
   assert.match(source, /dueFilter === 'overdue' && tab === 'pending'/u);
   assert.match(source, /tab === 'pending' \? <option value="overdue">已逾期<\/option> : null/u);
-  assert.match(source, /setTab\('completed'\); if \(dueFilter === 'overdue'\) setDueFilter\('all'\)/u);
+  assert.match(source, /<SegmentedControl label="待办状态"/u);
+  assert.match(source, /if\(value==='completed'&&dueFilter==='overdue'\)setDueFilter\('all'\)/u);
 });
 
 test('switching family and changing filters reject late task responses', () => {
