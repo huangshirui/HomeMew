@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { EncryptedFieldLabel } from './ui/encrypted-field-label';
 import { Button } from './ui/button';
-import { Eye, EyeOff, Lock, Download } from 'lucide-react';
+import { Eye, EyeOff, Download } from 'lucide-react';
 import { RecordEditorModal } from './ui/record-editor-modal';
 import { apiRequest } from '../lib/api-client';
 import { useSpaceCrypto } from './space-crypto-provider';
@@ -37,7 +38,7 @@ export async function uploadEncryptedDocument(crypto:Session,spaceId:string,mode
   const ready=await apiRequest<{id:string;encryption:Encryption}>(root+'/file-uploads/'+upload.id+'/complete',{method:'POST'});
   if(ready.id!==upload.fileId)throw new Error('文件身份不匹配');assertEncryption(ready.encryption,file.size);active();return ready.id;
 }
-export function EncryptedProfileFields({spaceId,modelKey,recordId,ciphertext,documentIds}:{spaceId:string;modelKey:EncryptedProfileModel;recordId?:string;ciphertext:unknown;documentIds:unknown}){
+export function EncryptedProfileFields({spaceId,modelKey,recordId,ciphertext,documentIds,heading,children}:{spaceId:string;modelKey:EncryptedProfileModel;recordId?:string;ciphertext:unknown;documentIds:unknown;heading:string;children?:ReactNode}){
   const crypto=useSpaceCrypto();
   const [password,setPassword]=useState(''),[text,setText]=useState(''),[revealed,setRevealed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[unlockOpen,setUnlockOpen]=useState(false);
   const fieldKey=modelKey==='credential_profile'?'credentialNumber':'password';
@@ -69,8 +70,9 @@ export function EncryptedProfileFields({spaceId,modelKey,recordId,ciphertext,doc
     }catch{if(active(g))setError('下载或解密失败，请检查文件完整性。');}finally{if(active(g))setBusy(false);}
   }
   return <div className="space-y-2">
-    <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-medium text-stone-500">加密属性</h3><Button size="icon" variant="ghost" disabled={busy||crypto.unlocking} aria-label={crypto.unlocked&&revealed?'隐藏加密属性':'查看加密属性'} title={crypto.unlocked&&revealed?'隐藏加密属性':'查看加密属性'} onClick={()=>{if(crypto.unlocked&&revealed){setText('');setRevealed(false);return;}if(!crypto.unlocked){setError('');setUnlockOpen(true);}else void reveal();}}>{crypto.unlocked&&revealed?<EyeOff className="size-4"/>:<Eye className="size-4"/>}</Button></div>
-    <div className="flex items-center gap-2 text-sm"><span className="inline-flex items-center gap-1 text-stone-500">{fieldLabel}<Lock className="size-3 text-stone-400" aria-label="加密字段" role="img"/></span><span className="ml-auto min-w-0 break-all text-right font-medium">{typeof ciphertext==='string'?(crypto.unlocked&&revealed?text:'••••••••••'):'未设置'}</span></div>
+    <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">{heading}</h2><Button size="icon" variant="ghost" disabled={busy||crypto.unlocking} aria-label={crypto.unlocked&&revealed?'隐藏加密属性':'查看加密属性'} title={crypto.unlocked&&revealed?'隐藏加密属性':'查看加密属性'} onClick={()=>{if(crypto.unlocked&&revealed){setText('');setRevealed(false);return;}if(!crypto.unlocked){setError('');setUnlockOpen(true);}else void reveal();}}>{crypto.unlocked&&revealed?<EyeOff className="size-4"/>:<Eye className="size-4"/>}</Button></div>
+    {children}
+    <div className="flex items-center gap-2 text-sm"><span className="text-stone-500"><EncryptedFieldLabel>{fieldLabel}</EncryptedFieldLabel></span><span className="ml-auto min-w-0 break-all text-right font-medium">{typeof ciphertext==='string'?(crypto.unlocked&&revealed?text:'••••••••••'):'未设置'}</span></div>
     {modelKey==='credential_profile'&&<div className="space-y-2"><div className="flex items-center gap-2 text-sm"><span className="inline-flex items-center gap-1 text-stone-500">证件扫描件<Lock className="size-3 text-stone-400" aria-label="加密字段"/></span><span className="ml-auto">{docIds.length?docIds.length+' 份附件':'未设置'}</span></div>{crypto.unlocked&&revealed&&docIds.map((id,index)=><Button key={id} variant="secondary" disabled={busy} onClick={()=>void downloadFile(id)}><Download className="size-4"/>扫描件 {index+1}</Button>)}</div>}
     {error&&!unlockOpen&&<p role="alert" className="text-sm text-amber-800">{error}</p>}
     {unlockOpen&&!crypto.unlocked&&<RecordEditorModal title="解锁空间" busy={crypto.unlocking} onClose={()=>{setPassword('');setError('');setUnlockOpen(false);}} onSubmit={unlock} error={error} submitLabel="解锁并查看" submitDisabled={!password}><label className={labelClass}>空间密码<input className={inputClass} type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)}/></label></RecordEditorModal>}
