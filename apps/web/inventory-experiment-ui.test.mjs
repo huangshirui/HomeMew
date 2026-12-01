@@ -56,3 +56,21 @@ test('SDK is pinned and generated at build time, not copied into repository',()=
   assert.match(build,/platform:'browser'/);
   assert.match(read('./package.json'),/"hash-wasm": "4.12.0"/);
 });
+
+test('inventory reuses native record icon presentation and bounded icon BFF',()=>{
+  assert.match(page,/presentationToSave\(space,draft.model,draft.icon/);
+  assert.match(page,/<RecordIconField/);
+  assert.match(page,/modelKey="managed_thing"/);
+  assert.match(page,/modelKey="thing_type"/);
+  assert.match(read('./worker.mjs'),/person_group\|managed_thing\|thing_type/);
+});
+test('inventory lifecycle retains history and uses governed task Actions',()=>{
+  assert.match(page,/setLifecycle\('managed_thing'/);
+  assert.match(page,/setLifecycle\('maintenance_plan'/);
+  assert.match(page,/setLifecycle\('thing_type'/);
+  assert.match(page,/actOnTask\(t,'skip-occurrence'\)/);
+  assert.match(page,/actOnTask\(t,'cancel'\)/);
+  assert.match(page,/JSON.stringify\(\{status,version:row.version\}\)/);
+  assert.match(page,/and:\[relation\('typeRef',typeFilter\),\{field:'status',op:'eq'/);
+  assert.doesNotMatch(page,/method:'DELETE'/);
+});
