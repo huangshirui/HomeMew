@@ -1,3 +1,4 @@
+import { FormDrawer } from '../components/ui/form-drawer';
 import { SegmentedControl } from '../components/ui/view-switch';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -416,14 +417,11 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
       {modelKey === 'activity' && activityCursor ? <Button variant="secondary" disabled={activityLoadingMore || loading} onClick={() => void moreActivities()}>{activityLoadingMore ? '正在加载…' : '加载更多活动'}</Button> : <span />}
       <Button variant="ghost" disabled={loading || activityLoadingMore} onClick={() => setRefresh(v => v + 1)}><RefreshCw className="size-4" /> 刷新</Button>
     </div> : null}
-    {draft && currentFamily ? <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/45 sm:items-center sm:p-6"
-      role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setDraft(null); }}>
-      <form onSubmit={save} role="dialog" aria-modal="true" aria-label={editing ? '编辑' + spec.title : '新建' + spec.title}
-        onScroll={showScrollbarWhileScrolling}
-        className="max-h-[90dvh] w-full max-w-lg space-y-4 overflow-y-auto overscroll-contain scrollbar-overlay rounded-t-3xl bg-white p-5 sm:rounded-3xl sm:p-6">
-        <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{editing ? '编辑' : '新建'}{spec.title}</h2>
-          <button type="button" aria-label="关闭" onClick={() => setDraft(null)} disabled={busy}><X className="size-5" /></button>
-        </div>
+    {draft && currentFamily ? <FormDrawer title={(editing?'编辑':'新建')+spec.title} busy={busy} onClose={()=>setDraft(null)} onSubmit={save} footer={<div className="flex flex-wrap items-center justify-end gap-2">
+          {editing && canManage(editing) ? <Button type="button" variant="ghost" disabled={busy} onClick={() => void remove(editing)}><Trash2 className="size-4" /> 删除</Button> : null}
+          <Button type="button" variant="secondary" disabled={busy} onClick={() => setDraft(null)}>取消</Button>
+          <Button type="submit" variant="primary" disabled={busy}>{busy ? '正在保存…' : '保存'}</Button>
+        </div>}>
         <RecordTitleField label="名称 *" icon={draft.icon} onIconChange={icon => setDraft(d => d ? { ...d, icon } : d)}
           spaceId={currentFamily.id} modelKey={modelKey as IconModel} recordId={editing?.id} original={editing?.presentation?.icon} disabled={busy}>
           <input className={inputClass} required maxLength={150} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} />
@@ -468,13 +466,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
               onChange={e => setDraft({ ...draft, [modelKey === 'activity' ? 'endDate' : 'targetDate']: e.target.value })} /></label>
           </div>}
         </>}
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-stone-100 pt-4">
-          {editing && canManage(editing) ? <Button type="button" variant="ghost" disabled={busy} onClick={() => void remove(editing)}><Trash2 className="size-4" /> 删除</Button> : null}
-          <Button type="button" variant="secondary" disabled={busy} onClick={() => setDraft(null)}>取消</Button>
-          <Button type="submit" variant="primary" disabled={busy}>{busy ? '正在保存…' : '保存'}</Button>
-        </div>
-      </form>
-    </div> : null}
+      </FormDrawer> : null}
     {historyFor && currentFamily ? <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/45 sm:items-center sm:p-6" role="presentation"
       onMouseDown={e => { if (e.target === e.currentTarget) setHistoryFor(null); }}>
       <div role="dialog" aria-modal="true" aria-label="打卡历史" className="max-h-[85dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl">
