@@ -34,7 +34,8 @@ test('quick actions only prepare a draft; explicit confirmation writes one perfo
   assert.match(form, /onSubmit=\{onSubmit\}/);
   assert.match(form, /确认保存/);
   assert.match(form, /saving \? '保存中…'/);
-  assert.match(form, /底部|safe-area-inset-bottom/);
+  assert.match(form, /<FormDrawer/);
+  assert.match(read('./src/components/ui/form-drawer.tsx'), /safe-area-inset-bottom/);
   assert.doesNotMatch(page, /async function saveGoal/u);
 });
 
