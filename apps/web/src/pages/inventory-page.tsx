@@ -16,7 +16,7 @@ import { queryModelRecords, type CanonicalQuery, type CanonicalQueryPage, type C
 import { householdErrorMessage } from '../lib/user-facing-error';
 
 type Model = 'managed_thing' | 'thing_type' | 'device_profile' | 'credential_profile' | 'online_account_profile' | 'maintenance_plan' | 'task';
-type Row = { id: string; version: number; name?: string; description?: string | null; typeRef?: string; thingRef?: string; status?: string; key?: string; profileModelKey?: string | null; ownerPersonIds?: string[]; expiresOn?: string | null; presentation?: {icon:RecordIcon|null}; [key: string]: unknown };
+type Row = { id: string; version: number; name?: string; description?: string | null; typeRef?: string | null; thingRef?: string; status?: string; profileModelKey?: string | null; ownerPersonIds?: string[]; expiresOn?: string | null; presentation?: {icon:RecordIcon|null}; [key: string]: unknown };
 type Field = { key: string; label: string; type?: 'date' | 'text' | 'boolean' | 'textarea'; required?: boolean; max?: number };
 type ProfileModel = 'device_profile' | 'credential_profile' | 'online_account_profile';
 const profiles: Record<ProfileModel,{label:string;fields:Field[]}> = {
@@ -28,7 +28,7 @@ function profileModel(value: unknown): ProfileModel | null { return typeof value
 const statuses: Record<string,string> = {active:'使用中',inactive:'停用',lost:'遗失',disposed:'已处置',retired:'已退役',paused:'暂停'};
 const thingFields: Field[] = [{key:'name',label:'物品名称',required:true,max:150},{key:'description',label:'描述',type:'textarea',max:5000},{key:'expiresOn',label:'到期日期',type:'date'}];
 const planFields: Field[] = [{key:'name',label:'维护名称',required:true,max:100},{key:'description',label:'维护说明',type:'textarea',max:5000},{key:'firstDueDate',label:'首次执行日期',type:'date'},{key:'endDate',label:'结束日期',type:'date'}];
-const typeFields: Field[] = [{key:'key',label:'类型标识',required:true,max:63},{key:'name',label:'类型名称',required:true,max:100},{key:'description',label:'类型说明',type:'textarea',max:2000}];
+const typeFields: Field[] = [{key:'name',label:'类型名称',required:true,max:100},{key:'description',label:'类型说明',type:'textarea',max:2000}];
 const taskFields: Field[] = [{key:'name',label:'任务名称',required:true,max:100},{key:'description',label:'维护说明',type:'textarea',max:5000},{key:'dueDate',label:'截止日期',type:'date'}];
 const input = 'h-10 min-w-0 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100';
 const fieldLabel = 'block min-w-0 space-y-1.5 text-sm font-medium text-stone-700';
@@ -46,7 +46,7 @@ function message(cause:unknown){return householdErrorMessage(cause,'操作失败
 function value(row:Row|undefined,key:string):string {const v=row?.[key];return typeof v==='string'?v:'';}
 type Draft = {model:Model; row?:Row; data:Record<string,unknown>; icon:RecordIconDraft};
 function draftFor(model:Model, fields:Field[], row?:Row, extra:Record<string,unknown>={}):Draft {
-  return {model,row,icon:iconDraftFor(row?.presentation?.icon),data:{...Object.fromEntries(fields.filter(f=>!(model==='thing_type'&&row&&f.key==='key')).map(f=>[f.key,row?.[f.key]??(f.type==='boolean'?null:'')])),...extra}};
+  return {model,row,icon:iconDraftFor(row?.presentation?.icon),data:{...Object.fromEntries(fields.map(f=>[f.key,row?.[f.key]??(f.type==='boolean'?null:'')])),...extra}};
 }
 function fieldsFor(model:Model):Field[] {
   if(model==='managed_thing')return thingFields;
@@ -67,7 +67,7 @@ function Select({label,value,onChange,options,disabled=false}:{label:string;valu
   return <label className={fieldLabel}>{label}<select className={input} value={value} onChange={e=>onChange(e.target.value)} disabled={disabled}>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>;
 }
 function Fields({fields,draft,set}:{fields:Field[];draft:Draft;set:(k:string,v:unknown)=>void}){
-  return <div className="grid gap-3 sm:grid-cols-2">{fields.filter(f=>!(draft.model==='thing_type'&&draft.row&&f.key==='key')).map(f=><label key={f.key} className={fieldLabel+' '+(f.type==='textarea'?'sm:col-span-2':'')}>{f.label}{f.required?' *':''}
+  return <div className="grid gap-3 sm:grid-cols-2">{fields.map(f=><label key={f.key} className={fieldLabel+' '+(f.type==='textarea'?'sm:col-span-2':'')}>{f.label}{f.required?' *':''}
     {f.type==='boolean'?<select className={input} value={draft.data[f.key]===true?'yes':draft.data[f.key]===false?'no':''} onChange={e=>set(f.key,e.target.value===''?null:e.target.value==='yes')}><option value="">未设置</option><option value="yes">是</option><option value="no">否</option></select>:f.type==='textarea'?<textarea className="min-h-20 w-full rounded-xl border border-stone-200 p-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" maxLength={f.max} value={String(draft.data[f.key]??'')} onChange={e=>set(f.key,e.target.value)}/>:<input className={input} type={f.type==='date'?'date':'text'} required={f.required} maxLength={f.max} value={String(draft.data[f.key]??'')} onChange={e=>set(f.key,e.target.value)}/>}
     </label>)}</div>;
 }
@@ -129,17 +129,14 @@ export function InventoryPage(){
         const s=String(data[f.key]??'').trim();if(f.required&&!s)throw new Error('请输入'+f.label);data[f.key]=s||null;
       }
       if(draft.model==='managed_thing'){
-        if(!data.typeRef)throw new Error('请选择物品类型');
-        if(draft.row)delete data.typeRef;
+        // V3: optional record reference, not nullable. Omit unset values.
+        // Existing classified records retain their type; assigning a type to
+        // an unclassified record is allowed without remapping a Profile.
+        if(draft.row?.typeRef||!data.typeRef)delete data.typeRef;
+        else if(!types.some(t=>t.id===data.typeRef&&t.status==='active'))throw new Error('所选物品类型不可用，请重新选择');
       }
-      if(draft.model==='thing_type'){
-        if(draft.row){delete data.key;delete data.profileModelKey;}
-        else{
-          if(typeof data.key!=='string'||data.key.length<2)throw new Error('类型标识至少两个字符');
-          const matching=await all(space,'thing_type',{filter:{field:'key',op:'eq',value:data.key}});
-          if(matching.length)throw new Error('类型标识已存在');
-        }
-      }
+      // V2: ThingType.key no longer exists. Preserve the Profile mapping of an existing type.
+      if(draft.model==='thing_type'&&draft.row)delete data.profileModelKey;
       if(draft.model==='maintenance_plan'){
         validateRule((data.recurrence??null) as Rule|null);
         if(data.recurrence&&!data.firstDueDate)throw new Error('重复计划必须设置首次执行日期');
@@ -174,13 +171,13 @@ export function InventoryPage(){
     <PageHeader title={recordId?'物品详情':typeMode?'类型管理':'物品管理'} mobileBackTo={recordId||typeMode?'/inventory':undefined}
       mobileActions={<>
         {!recordId&&!typeMode&&<Button size="icon" variant="secondary" className="size-10" disabled={busy||!!draft} aria-expanded={filterOpen} aria-label={filtersActive?'搜索与筛选（已启用）':'搜索与筛选'} title="搜索与筛选" onClick={()=>setFilterOpen(v=>!v)}><SlidersHorizontal className="size-4"/></Button>}
-        {!recordId&&writable&&<Button size="icon" className="size-10" variant="primary" disabled={!canEdit||!!draft||(!typeMode&&!types.some(t=>t.status==='active'))} aria-label={typeMode?'新增类型':'新增物品'} title={typeMode?'新增类型':'新增物品'} onClick={()=>typeMode?openType():openThing()}><Plus className="size-4"/></Button>}
+        {!recordId&&writable&&<Button size="icon" className="size-10" variant="primary" disabled={!canEdit||!!draft} aria-label={typeMode?'新增类型':'新增物品'} title={typeMode?'新增类型':'新增物品'} onClick={()=>typeMode?openType():openThing()}><Plus className="size-4"/></Button>}
       </>}>
       {recordId||typeMode?<Link className="text-sm text-stone-500 hover:text-emerald-800" to="/inventory">返回物品</Link>:<>
         <Link to="/inventory?view=types" className="inline-flex h-10 items-center gap-2 rounded-2xl px-4 text-sm font-medium text-stone-700 ring-1 ring-stone-200 bg-white"><Tags className="size-4"/>类型管理</Link>
         <Button variant="secondary" disabled={busy||!!draft} aria-expanded={filterOpen} onClick={()=>setFilterOpen(v=>!v)}><SlidersHorizontal className="size-4"/>搜索与筛选{filtersActive?' · 已筛选':''}</Button>
       </>}
-      {!recordId&&writable&&<Button variant="primary" disabled={!canEdit||!!draft||(!typeMode&&!types.some(t=>t.status==='active'))} onClick={()=>typeMode?openType():openThing()}><Plus className="size-4"/>{typeMode?'新增类型':'新增物品'}</Button>}
+      {!recordId&&writable&&<Button variant="primary" disabled={!canEdit||!!draft} onClick={()=>typeMode?openType():openThing()}><Plus className="size-4"/>{typeMode?'新增类型':'新增物品'}</Button>}
     </PageHeader>
     {space&&!recordId&&!typeMode&&filterOpen&&<div className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,0.7fr)] lg:items-end">
       <label className={fieldLabel+' sm:col-span-2 lg:col-span-1'}>搜索物品<span className="relative block"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-stone-400"/><input type="search" aria-label="搜索物品" className={input+' pl-9'} value={searchInput} maxLength={100} onChange={e=>setSearchInput(e.target.value)} placeholder="搜索物品名称或描述"/></span></label>
@@ -191,10 +188,10 @@ export function InventoryPage(){
     {householdLoading||loading?<Card className="p-5 text-sm text-stone-500">正在加载物品…</Card>:!space?<Card className="p-5">请先选择家庭。</Card>:error?<Card className="space-y-2 p-5 text-sm"><p role="alert">{error}</p><p className="text-stone-500">请确认当前环境已发布物品模型，且 HomeMew 有访问权限。</p><Button onClick={refresh}>重试</Button></Card>:null}
     {notice&&<p role="status" className="rounded-xl bg-white p-3 text-sm text-stone-700">{notice}</p>}
     {space&&!loading&&!error&&!recordId&&!typeMode&&<>
-      <Card className="divide-y divide-stone-100">{rows.map(r=><Link key={r.id} to={'/inventory/'+encodeURIComponent(r.id)} className="flex items-center gap-3 p-4 hover:bg-stone-50"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700">{r.presentation?.icon?<RecordIconMark icon={r.presentation.icon} spaceId={space} modelKey="managed_thing" recordId={r.id} className="text-2xl"/>:<Package className="size-5"/>}</span><div className="min-w-0 flex-1"><p className="break-words font-medium">{r.name}</p><p className="text-xs text-stone-500">{types.find(t=>t.id===r.typeRef)?.name??'类型不可用'} · {statuses[r.status??'']??r.status}</p></div><span className="shrink-0 text-xs text-amber-700">{expiryLabel(r.expiresOn??undefined,today)}</span><ChevronRight className="size-4 shrink-0 text-stone-400"/></Link>)}{!rows.length&&<div className="space-y-3 p-8 text-center text-sm text-stone-500"><p>{types.some(t=>t.status==='active')?(filtersActive?'没有找到符合条件的物品。':'还没有物品记录。'):'请先新增或启用物品类型。'}</p>{!types.some(t=>t.status==='active')&&writable?<Link className="inline-block text-emerald-700" to="/inventory?view=types">前往类型管理</Link>:filtersActive?<button type="button" className="text-emerald-700" onClick={()=>{setSearchInput('');setSearch('');setTypeFilter('');setStatusFilter('');}}>清除筛选</button>:writable&&types.some(t=>t.status==='active')?<Button variant="primary" onClick={()=>openThing()}><Plus className="size-4"/>新增物品</Button>:null}</div>}</Card></>}
-    {space&&!loading&&!error&&!recordId&&typeMode&&<Card className="divide-y divide-stone-100">{types.map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-2 p-4"><div className="min-w-0 flex-1"><p className="break-words font-medium"><RecordIconMark icon={t.presentation?.icon} spaceId={space} modelKey="thing_type" recordId={t.id} className="mr-1"/>{t.name}</p><p className="text-xs text-stone-500">{t.key} · {profileModel(t.profileModelKey)?profiles[profileModel(t.profileModelKey)!].label:'通用物品'} · {statuses[t.status??'']}</p></div>{writable&&<div className="flex flex-wrap gap-2"><Button disabled={!canEdit||!!draft} onClick={()=>openType(t)}>编辑</Button><Button disabled={!canEdit||!!draft} onClick={()=>void setLifecycle('thing_type',t,t.status==='active'?'inactive':'active')}>{t.status==='active'?'停用':'启用'}</Button></div>}</div>)}{!types.length&&<p className="p-5 text-sm text-stone-500">尚无物品类型，请新增。</p>}</Card>}
+      <Card className="divide-y divide-stone-100">{rows.map(r=><Link key={r.id} to={'/inventory/'+encodeURIComponent(r.id)} className="flex items-center gap-3 p-4 hover:bg-stone-50"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700">{r.presentation?.icon?<RecordIconMark icon={r.presentation.icon} spaceId={space} modelKey="managed_thing" recordId={r.id} className="text-2xl"/>:<Package className="size-5"/>}</span><div className="min-w-0 flex-1"><p className="break-words font-medium">{r.name}</p><p className="text-xs text-stone-500">{r.typeRef?(types.find(t=>t.id===r.typeRef)?.name??'类型不可用'):'未分类'} · {statuses[r.status??'']??r.status}</p></div><span className="shrink-0 text-xs text-amber-700">{expiryLabel(r.expiresOn??undefined,today)}</span><ChevronRight className="size-4 shrink-0 text-stone-400"/></Link>)}{!rows.length&&<div className="space-y-3 p-8 text-center text-sm text-stone-500"><p>{filtersActive?'没有找到符合条件的物品。':'还没有物品记录。'}</p>{filtersActive?<button type="button" className="text-emerald-700" onClick={()=>{setSearchInput('');setSearch('');setTypeFilter('');setStatusFilter('');}}>清除筛选</button>:writable?<Button variant="primary" disabled={!canEdit||!!draft} onClick={()=>openThing()}><Plus className="size-4"/>新增物品</Button>:null}</div>}</Card></>}
+    {space&&!loading&&!error&&!recordId&&typeMode&&<Card className="divide-y divide-stone-100">{types.map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-2 p-4"><div className="min-w-0 flex-1"><p className="break-words font-medium"><RecordIconMark icon={t.presentation?.icon} spaceId={space} modelKey="thing_type" recordId={t.id} className="mr-1"/>{t.name}</p><p className="text-xs text-stone-500">{profileModel(t.profileModelKey)?profiles[profileModel(t.profileModelKey)!].label:'通用物品'} · {statuses[t.status??'']}</p></div>{writable&&<div className="flex flex-wrap gap-2"><Button disabled={!canEdit||!!draft} onClick={()=>openType(t)}>编辑</Button><Button disabled={!canEdit||!!draft} onClick={()=>void setLifecycle('thing_type',t,t.status==='active'?'inactive':'active')}>{t.status==='active'?'停用':'启用'}</Button></div>}</div>)}{!types.length&&<p className="p-5 text-sm text-stone-500">尚无物品类型，请新增。</p>}</Card>}
     {thing&&!loading&&!error&&<>
-      <Card className="space-y-3 p-5"><div className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0 flex-1"><h2 className="break-words text-xl font-semibold">{space&&<RecordIconMark icon={thing.presentation?.icon} spaceId={space} modelKey="managed_thing" recordId={thing.id} className="mr-2"/>}{thing.name}</h2><p className="text-sm text-stone-500">{selectedType?.name??'类型不可用'} · {statuses[thing.status??'']}</p></div>{writable&&<div className="flex flex-wrap gap-2"><Button disabled={!canEdit||!!draft} onClick={()=>openThing(thing)}>编辑</Button><Button disabled={!canEdit||!!draft} onClick={()=>void setLifecycle('managed_thing',thing,thing.status==='retired'?'active':'retired')}>{thing.status==='retired'?'恢复使用':'退役'}</Button></div>}</div><p className="whitespace-pre-wrap text-sm">{thing.description||'暂无描述'}</p><p className="text-sm">到期日期：{thing.expiresOn||'未设置'} <span className="text-amber-700">{expiryLabel(thing.expiresOn??undefined,today)}</span></p><p className="text-sm">所有人：{thing.ownerPersonIds?.map(id=>members.find(m=>m.personId===id)?.displayName??'成员不可用').join('、')||'未设置'}</p></Card>
+      <Card className="space-y-3 p-5"><div className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0 flex-1"><h2 className="break-words text-xl font-semibold">{space&&<RecordIconMark icon={thing.presentation?.icon} spaceId={space} modelKey="managed_thing" recordId={thing.id} className="mr-2"/>}{thing.name}</h2><p className="text-sm text-stone-500">{thing.typeRef?(selectedType?.name??'类型不可用'):'未分类'} · {statuses[thing.status??'']}</p></div>{writable&&<div className="flex flex-wrap gap-2"><Button disabled={!canEdit||!!draft} onClick={()=>openThing(thing)}>编辑</Button><Button disabled={!canEdit||!!draft} onClick={()=>void setLifecycle('managed_thing',thing,thing.status==='retired'?'active':'retired')}>{thing.status==='retired'?'恢复使用':'退役'}</Button></div>}</div><p className="whitespace-pre-wrap text-sm">{thing.description||'暂无描述'}</p><p className="text-sm">到期日期：{thing.expiresOn||'未设置'} <span className="text-amber-700">{expiryLabel(thing.expiresOn??undefined,today)}</span></p><p className="text-sm">所有人：{thing.ownerPersonIds?.map(id=>members.find(m=>m.personId===id)?.displayName??'成员不可用').join('、')||'未设置'}</p></Card>
       {sectionError&&<p role="alert" className="text-sm text-amber-800">{sectionError}</p>}
       {selectedProfile&&<Card className="space-y-3 p-5"><div className="flex justify-between"><h2 className="font-semibold">{profiles[selectedProfile].label}</h2>{writable&&<Button disabled={!canEdit||!!sectionError||!!draft} onClick={()=>setDraft(draftFor(selectedProfile,profiles[selectedProfile].fields,profile[0],profile[0]?{}:{thingRef:thing.id}))}>{profile.length?'编辑':'添加档案'}</Button>}</div>
       {profile[0]?profiles[selectedProfile].fields.map(f=><p key={f.key} className="text-sm text-stone-700">{f.label}：{f.type==='boolean'?(profile[0][f.key]===true?'是':profile[0][f.key]===false?'否':'未设置'):value(profile[0],f.key)||'未设置'}</p>):<p className="text-sm text-stone-500">暂无档案</p>}
@@ -213,7 +210,7 @@ export function InventoryPage(){
         <input className={input} required maxLength={draft.model==='managed_thing'?150:100} value={String(draft.data.name??'')} onChange={e=>update('name',e.target.value)}/>
       </RecordTitleField>}
       <Fields fields={fieldsFor(draft.model).filter(f=>!((draft.model==='managed_thing'||draft.model==='thing_type')&&f.key==='name'))} draft={draft} set={update}/>
-      {draft.model==='managed_thing'&&<><Select label="类型" value={String(draft.data.typeRef??'')} disabled={!!draft.row} onChange={v=>update('typeRef',v)} options={[{value:'',label:'选择类型'},...types.filter(t=>t.status==='active'||t.id===draft.data.typeRef).map(t=>({value:t.id,label:t.name??'未命名'}))]}/>{renderStatus(['active','inactive','lost','disposed','retired'])}{people('ownerPersonIds')}</>}
+      {draft.model==='managed_thing'&&<><Select label="类型（选填）" value={String(draft.data.typeRef??'')} disabled={!!draft.row?.typeRef} onChange={v=>update('typeRef',v)} options={[{value:'',label:'未分类'},...types.filter(t=>t.status==='active'||t.id===draft.data.typeRef).map(t=>({value:t.id,label:t.name??'未命名'})),...(draft.row?.typeRef&&!types.some(t=>t.id===draft.row?.typeRef)?[{value:draft.row.typeRef,label:'类型不可用'}]:[])]}/>{draft.row?.typeRef?<p className="text-xs text-stone-500">已分类物品暂不支持更换类型，以保留专属档案。</p>:<p className="text-xs text-stone-500">可以先保存物品，之后再补充类型。</p>}{renderStatus(['active','inactive','lost','disposed','retired'])}{people('ownerPersonIds')}</>}
       {draft.model==='thing_type'&&<><Select label="专属档案" value={String(draft.data.profileModelKey??'')} disabled={!!draft.row} onChange={v=>update('profileModelKey',v||null)} options={[{value:'',label:'无'},...Object.entries(profiles).map(([value,p])=>({value,label:p.label}))]}/>{renderStatus(['active','inactive'])}</>}
       {draft.model==='maintenance_plan'&&<>{renderStatus(['active','paused','retired'])}{people('assigneePersonIds')}<RecurrenceEditor value={(draft.data.recurrence??null) as Rule|null} firstDate={String(draft.data.firstDueDate??'')} onChange={v=>update('recurrence',v)} disabled={busy}/></>}
       {draft.model==='task'&&people('assigneePersonIds')}

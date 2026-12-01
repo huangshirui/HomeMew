@@ -99,3 +99,19 @@ test('inventory, Content and encrypted editors share responsive host modal',()=>
   assert.match(modal,/safe-area-inset-bottom/);
   assert.match(encrypted,/if\(!crypto.unlocking\)setUnlockOpen\(false\)/);
 });
+
+
+test('ThingType V2 has no user or generated key and no obsolete key query',()=>{
+  assert.doesNotMatch(page,/类型标识|data\.key|t\.key|key:'key'|field:'key'/);
+  assert.match(page,/const typeFields: Field\[\] = \[\{key:'name'/);
+});
+test('ManagedThing V3 permits unclassified creation and later classification',()=>{
+  assert.match(page,/if\(draft\.row\?\.typeRef\|\|!data\.typeRef\)delete data\.typeRef/);
+  assert.match(page,/disabled=\{!!draft\.row\?\.typeRef\}/);
+  assert.match(page,/label="类型（选填）"/);
+  assert.match(page,/value:'',label:'未分类'/);
+  assert.match(page,/r\.typeRef\?[^\n]+:'未分类'/);
+  assert.match(page,/thing\.typeRef\?[^\n]+:'未分类'/);
+  assert.doesNotMatch(page,/请选择物品类型|请先新增或启用物品类型|!typeMode&&!types\.some/);
+  assert.match(page,/if\(draft\.model==='thing_type'&&draft\.row\)delete data\.profileModelKey/);
+});
