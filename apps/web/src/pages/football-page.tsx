@@ -1,8 +1,9 @@
+import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { Tabs } from '../components/ui/view-switch';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { CalendarDays, ChevronDown, ChevronLeft, Clock3, Handshake, Plus, RefreshCw, Shield, SlidersHorizontal, Trash2, Trophy, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, Clock3, Handshake, Plus, Shield, SlidersHorizontal, Trash2, Trophy, X } from 'lucide-react';
 import { useHousehold } from '../components/household-provider';
 import { RecordIconField, RecordIconMark, emptyIconDraft, iconDraftFor, presentationToSave, type RecordIconDraft } from '../components/record-icon';
 import { Button } from '../components/ui/button';
@@ -558,7 +559,7 @@ export function FootballPage() {
       </>}
     </PageHeader>
     {!managing && !isDetail && <div className="flex flex-wrap items-center justify-between gap-3">
-      <Tabs label="足球主功能" value={tab} options={[{value:'record',label:'记录'},{value:'stats',label:'统计'}]} onChange={value=>{setTab(value);setSelected(null);}}/>
+      <div className="flex min-w-0 flex-1 items-center gap-2"><Tabs label="足球主功能" value={tab} options={[{value:'record',label:'记录'},{value:'stats',label:'统计'}]} onChange={value=>{setTab(value);setSelected(null);}}/><RefreshButton loading={tab==='stats'?statsLoading:loading} disabled={saving||!!matchForm||!!performanceForm||!!quickRef||playerDialog} onRefresh={()=>setRefresh(v=>v+1)}/></div>
       <div className="flex w-full min-w-0 flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:items-center">
         <label className="flex min-w-0 items-center gap-2 whitespace-nowrap text-sm text-stone-600">球员
           <select aria-label="球员" className={input + ' min-w-0 flex-1 sm:w-36 sm:flex-none'} value={personId} onChange={e => selectPerson(e.target.value)}>
@@ -649,10 +650,7 @@ export function FootballPage() {
         </div>
       </div>}
       {!isDetail && tab === 'record' && <>
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold">比赛记录</h2>
-          <Button variant="ghost" onClick={()=>void loadMatchPage(null,false)}><RefreshCw className="size-4"/> 刷新</Button>
-        </div>
+        <h2 className="text-base font-semibold">比赛记录</h2>
         {loading && matches.length===0 && <Card className="p-6 text-sm text-stone-500">正在查询比赛…</Card>}
         <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
           {matches.map(m => <div key={m.id}
