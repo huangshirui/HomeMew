@@ -16,7 +16,7 @@ export function RecordActionMenu({label='更多操作',actions,disabled=false}:{
     panel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({preventScroll:true});
     const outside=(e:PointerEvent)=>{if(!trigger.current?.contains(e.target as Node)&&!panel.current?.contains(e.target as Node))setPosition(null);};
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setPosition(null);trigger.current?.querySelector('button')?.focus({preventScroll:true});}};
-    const layout=()=>setPosition(null);
+    const layout=(e:Event)=>{if(e.target instanceof Node&&panel.current?.contains(e.target))return;setPosition(null);};
     document.addEventListener('pointerdown',outside);document.addEventListener('keydown',key,true);window.addEventListener('resize',layout);window.addEventListener('scroll',layout,true);
     return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',key,true);window.removeEventListener('resize',layout);window.removeEventListener('scroll',layout,true);};
   },[position]);
@@ -26,7 +26,7 @@ export function RecordActionMenu({label='更多操作',actions,disabled=false}:{
       if(position){close(true);return;}
       const rect=trigger.current?.getBoundingClientRect();if(!rect)return;
       setHost(trigger.current?.closest('dialog')??document.body);
-      const above=window.innerHeight-rect.bottom<Math.min(actions.length*44+12,240)&&rect.top>rect.bottom-window.innerHeight;
+      const above=window.innerHeight-rect.bottom<Math.min(actions.length*44+12,240)&&rect.top>window.innerHeight-rect.bottom;
       setPosition({left:Math.max(8,Math.min(rect.right-176,window.innerWidth-184)),top:above?rect.top-4:rect.bottom+4,above});
     }}><MoreHorizontal className="size-5"/></Button>
     {position&&host&&createPortal(<div id={id} ref={panel} role="group" aria-label={label}
