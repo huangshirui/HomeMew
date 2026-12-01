@@ -1,3 +1,5 @@
+import { useListReturn } from '../lib/use-list-return';
+import { controlClass, textareaClass } from '../components/ui/form-control';
 import { RecordRow, RecordMark } from '../components/ui/record-presentation';
 import { RecordActionMenu } from '../components/ui/record-action-menu';
 import { FilterPanel } from '../components/ui/filter-panel';
@@ -9,7 +11,7 @@ import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { SegmentedControl } from '../components/ui/view-switch';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useMatch } from 'react-router-dom';
 import { CalendarDays, Check, Clock3, Gift, Minus, Plus, Search, SlidersHorizontal, Target, Trash2, X } from 'lucide-react';
 import { RecordTitleField } from '../components/record-title-field';
 import { RecordLifecycleMenu, ACTIVITY_STATUS_OPTIONS, activityInitialAction, type ActivityStatus, type LifecycleStatus } from '../components/record-lifecycle-menu';
@@ -53,7 +55,7 @@ const settings = {
 const statusText: Record<Status, string> = {
   planned: '未开始', completed: '已完成', cancelled: '已取消', active: '进行中', paused: '已暂停', achieved: '已达成', abandoned: '已放弃', ended: '已结束',
 };
-const inputClass = 'h-10 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100';
+const inputClass = controlClass;
 const field = 'space-y-1.5 text-sm font-medium text-stone-700';
 const blank = (): Draft => ({
   name: '', description: '', icon: emptyIconDraft(), initialStatus: 'active', personIds: [], subjectPersonId: '',
@@ -122,7 +124,7 @@ function memberNames(ids: string[], names: Map<string, string>) {
 
 export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
   const navigate = useNavigate();
-  const { recordId } = useParams<{ recordId?: string }>();
+  const recordId=useMatch(`/${modelKey==='activity'?'activities':modelKey==='goal'?'goals':modelKey==='habit'?'habits':'anniversaries'}/:recordId`)?.params.recordId;
   const detailMode = Boolean(recordId && modelKey !== 'anniversary');
   const { currentFamily, members, user, loading: householdLoading } = useHousehold();
   const [error, setError] = useState('');
@@ -154,7 +156,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
   const spec = settings[modelKey];
   const Icon = spec.icon;
   const listPath = modelKey === 'activity' ? '/activities' : modelKey === 'goal' ? '/goals' : modelKey === 'habit' ? '/habits' : '/anniversaries';
-  const openDetail = (record: DomainRecord) => navigate(`${listPath}/${encodeURIComponent(record.id)}`);
+  const openDetail = (record: DomainRecord) => {captureList();navigate(`${listPath}/${encodeURIComponent(record.id)}`);};
   const activityFiltersActive = Boolean(activitySearchInput.trim() || activityPerson || activityStatus !== 'active');
   useEffect(() => {
     const timer = window.setTimeout(() => setActivitySearch(activitySearchInput.trim()), 320);
@@ -164,13 +166,15 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
   const list=useCursorList<DomainRecord,string>({queryKey:JSON.stringify([currentFamily?.id,currentFamily?.timezone,modelKey,statusFilter,activitySearch,activityPerson,activityStatus]),revision:refresh,enabled:!!currentFamily&&!detailMode,authorityError:isAuthorityError,errorMessage:message,load:cursor=>modelKey==='activity'?queryModelRecords<DomainRecord>(currentFamily!.id,'activity',activityQuery(activitySearch,activityPerson,activityStatus,cursor)):queryModelRecords<DomainRecord>(currentFamily!.id,modelKey,{...(modelKey==='goal'||modelKey==='habit'?{filter:{field:'status',op:'eq',value:statusFilter}}:{}),sort:modelKey==='anniversary'?[{field:'month',direction:'asc'},{field:'day',direction:'asc'}]:modelKey==='goal'?[{field:'targetDate',direction:'asc'}]:[{field:'name',direction:'asc'}],page:{limit:20,cursor}})});
   const records=list.items,loading=!list.loaded||list.loading;
   const visible=records;
+  const captureList=useListReturn(recordId,list.loaded&&!list.loading,JSON.stringify([user?.id,currentFamily?.id,modelKey]));
+  useEffect(()=>{historyGeneration.current++;setHistoryFor(null);setHistoryInlineOpen(false);setHistory([]);setHistoryCursor(null);setHistoryLoading(false);setHistoryError('');setDraft(null);setEditing(null);},[recordId]);
   useEffect(() => {
     if (!detailMode || !recordId || !currentFamily) { setContainerFor(null); setDetailLoading(false); return; }
     let cancelled = false;
-    setContainerFor(null); setDetailError(''); setDetailLoading(true);
+    setContainerFor(old=>old?.id===recordId?old:null); setDetailError(''); setDetailLoading(true);
     void apiRequest<DomainRecord>(url(currentFamily.id, modelKey, recordId))
       .then(record => { if (!cancelled) setContainerFor(record); })
-      .catch(cause => { if (!cancelled) setDetailError(message(cause)); })
+      .catch(cause => { if (!cancelled) {if(isAuthorityError(cause))setContainerFor(null);setDetailError(message(cause));} })
       .finally(() => { if (!cancelled) setDetailLoading(false); });
     return () => { cancelled = true; };
   }, [currentFamily?.id, recordId, modelKey, detailMode, refresh]);
@@ -215,7 +219,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
         }
       }
       setRefresh(v => v + 1);
-      if (wasCreating && modelKey !== 'anniversary' && saved?.id) navigate(`${listPath}/${encodeURIComponent(saved.id)}`);
+      if (wasCreating && modelKey !== 'anniversary' && saved?.id) {captureList();navigate(`${listPath}/${encodeURIComponent(saved.id)}`);}
     } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
   }
@@ -286,8 +290,8 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
     {error ? <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
     {!detailMode&&currentFamily&&<ListState loading={!list.loaded} error={list.error} retry={()=>setRefresh(v=>v+1)}/>}
     {detailMode ? !currentFamily ? <Card className="p-6 text-sm text-stone-500">请先选择家庭。</Card>
-      : detailLoading ? <Card className="p-6 text-sm text-stone-500">正在加载详情…</Card>
-      : !containerFor ? <Card className="p-6 text-sm text-stone-500">{detailError || '记录不存在或没有查看权限。'} <button className="ml-2 text-emerald-700" onClick={() => navigate(listPath)}>返回{spec.title}</button></Card>
+      : detailLoading&&containerFor?.id!==recordId ? <Card className="p-6 text-sm text-stone-500">正在加载详情…</Card>
+      : !containerFor||containerFor.id!==recordId ? <Card className="p-6 text-sm text-stone-500">{detailError || '记录不存在或没有查看权限。'} <button className="ml-2 text-emerald-700" onClick={() => navigate(listPath)}>返回{spec.title}</button></Card>
       : <div className="space-y-5">
         <ContainerRelations key={`${currentFamily.id}:${modelKey}:${containerFor.id}`}
           spaceId={currentFamily.id} modelKey={modelKey as 'activity'|'goal'|'habit'} record={containerFor} timezone={currentFamily.timezone}
@@ -370,7 +374,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
           <input className={inputClass} required maxLength={150} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} />
         </RecordTitleField>
         <label className={`${field} block`}>说明<textarea value={draft.description} maxLength={5000} onChange={e => setDraft({ ...draft, description: e.target.value })}
-          className="min-h-20 w-full rounded-xl border border-stone-200 p-3 text-sm" /></label>
+          className={textareaClass} /></label>
         {modelKey === 'activity' && !editing ? <label className={`${field} block`}>初始状态
           <select className={inputClass} value={draft.initialStatus} onChange={e => setDraft({...draft, initialStatus:e.target.value as ActivityStatus})}>
             {ACTIVITY_STATUS_OPTIONS.map(({key,label}) => <option key={key} value={key}>{label}</option>)}
