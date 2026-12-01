@@ -1,3 +1,5 @@
+import { RecordRow } from '../components/ui/record-presentation';
+import { RecordActionMenu } from '../components/ui/record-action-menu';
 import { FilterPanel } from '../components/ui/filter-panel';
 import { useCursorList } from '../lib/use-cursor-list';
 import { CursorListFooter } from '../components/ui/cursor-list-footer';
@@ -317,21 +319,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
       : !list.loaded||(!visible.length&&!!list.error) ? null
       : !visible.length ? <Card className="p-8 text-center text-sm text-stone-500">{modelKey === 'activity' && activityFiltersActive ? '没有找到符合条件的活动。' : modelKey === 'goal' || modelKey === 'habit' ? `暂无${statusText[statusFilter]}的${spec.title}` : `还没有${spec.title}记录。`}</Card>
       : modelKey === 'activity' ? <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm divide-y divide-stone-100">
-        {visible.map(record => <div key={record.id} className="flex flex-wrap items-center gap-3 px-4 py-3 sm:flex-nowrap sm:gap-4">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-lg text-emerald-700">
-            {record.presentation?.icon ? <RecordIconMark icon={record.presentation.icon} spaceId={currentFamily.id} modelKey="activity" recordId={record.id} /> : <CalendarDays className="size-5" />}
-          </div>
-          <div className="min-w-0 flex-1 space-y-1">
-            <button type="button" className="block max-w-full truncate text-left font-semibold text-stone-900 hover:text-emerald-700" onClick={() => openDetail(record)}>{record.name}</button>
-            {record.status ? <span className="text-xs text-stone-600">{statusText[record.status]}</span> : null}
-            <p className="text-xs text-stone-500">{record.startDate || record.endDate ? `${record.startDate || '开始时间待定'} → ${record.endDate || '结束时间待定'}` : '日期待定'}
-              {record.attendeePersonIds?.length ? ` · ${memberNames(record.attendeePersonIds, names)}` : ''}</p>
-          </div>
-          <div className="ml-auto flex shrink-0 items-center gap-1">
-            <Button variant="secondary" onClick={() => openDetail(record)}>查看活动</Button>
-            {canManage(record) ? <Button variant="ghost" onClick={() => edit(record)}>编辑</Button> : null}
-          </div>
-        </div>)}
+        {visible.map(record=><RecordRow key={record.id} icon={record.presentation?.icon?<RecordIconMark icon={record.presentation.icon} spaceId={currentFamily.id} modelKey="activity" recordId={record.id}/>:<CalendarDays className="size-5"/>} title={record.name} meta={<>{record.status?statusText[record.status]+' · ':''}{record.startDate||record.endDate?`${record.startDate||'开始时间待定'} → ${record.endDate||'结束时间待定'}`:'日期待定'}{record.attendeePersonIds?.length?' · '+memberNames(record.attendeePersonIds,names):''}</>} onOpen={()=>openDetail(record)} actions={canManage(record)?<RecordActionMenu label={'更多操作：'+record.name} disabled={busy} actions={[{key:'edit',label:'编辑',run:()=>edit(record)}]}/>:undefined}/>)}
       </div> : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {visible.map(record => <Card key={record.id} className="space-y-3 p-4">
           <div className="flex items-center gap-2">
