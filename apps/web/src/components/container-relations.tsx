@@ -1,3 +1,4 @@
+import { isAuthorityError } from '../lib/list-authority';
 import { RecordHeading } from './ui/record-presentation';
 import { Tabs } from './ui/view-switch';
 import { RefreshButton } from './ui/refresh-button';
@@ -170,6 +171,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
   const [eventDraft, setEventDraft] = useState<EventDraft | null>(null);
   const [taskDraft, setTaskDraft] = useState<TaskDraft | null>(null);
   const [outgoing, setOutgoing] = useState<Relation[]>([]);
+  const relationGeneration=useRef(0),relationBusy=useRef(false);
   const [incoming, setIncoming] = useState<Relation[]>([]);
   const [outCursor, setOutCursor] = useState<string | null>(null);
   const [inCursor, setInCursor] = useState<string | null>(null);
@@ -199,23 +201,24 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
     const params = new URLSearchParams({
       [direction === 'source' ? 'sourceModelKey' : 'targetModelKey']: modelKey,
       [direction === 'source' ? 'sourceRecordId' : 'targetRecordId']: record.id,
-      predicate: 'relates_to', hydrate: direction === 'source' ? 'target' : 'source', limit: '50',
+      predicate: 'relates_to', hydrate: direction === 'source' ? 'target' : 'source', limit: '20',
     });
     if (cursor) params.set('cursor', cursor);
     return apiRequest<Page<Relation>>(`${relationsUrl}?${params}`);
   }, [relationsUrl, modelKey, record.id]);
 
   const refreshRelations = useCallback(async () => {
-    setLoading(true); setError('');
-    try {
-      const [from, to] = await Promise.all([queryRelations('source', null), queryRelations('target', null)]);
-      setOutgoing(from.items); setOutCursor(from.nextCursor);
-      setIncoming(to.items); setInCursor(to.nextCursor);
-    } catch (cause) { setError(explain(cause)); }
-    finally { setLoading(false); }
-  }, [queryRelations]);
+    const g=++relationGeneration.current;relationBusy.current=true;
+    setLoading(true);setError('');
+    try{
+      const [from,to]=await Promise.all([queryRelations('source',null),queryRelations('target',null)]);
+      if(g!==relationGeneration.current)return;
+      setOutgoing(from.items);setOutCursor(from.nextCursor);setIncoming(to.items);setInCursor(to.nextCursor);
+    }catch(cause){if(g===relationGeneration.current){if(isAuthorityError(cause)){setOutgoing([]);setIncoming([]);setOutCursor(null);setInCursor(null);setCountdowns({});}setError(explain(cause));}}
+    finally{if(g===relationGeneration.current){relationBusy.current=false;setLoading(false);}}
+  },[queryRelations]);
 
-  useEffect(() => { void refreshRelations(); }, [refreshRelations]);
+  useEffect(()=>{setOutgoing([]);setIncoming([]);setOutCursor(null);setInCursor(null);setCountdowns({});void refreshRelations();return()=>{relationGeneration.current++;relationBusy.current=false;};},[refreshRelations]);
 
   useEffect(() => {
     let cancelled = false;
@@ -234,16 +237,17 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
     return () => { cancelled = true; };
   }, [outgoing, spaceId]);
 
-  async function moreRelations(direction: 'source' | 'target') {
-    const cursor = direction === 'source' ? outCursor : inCursor;
-    if (!cursor || loading) return;
-    setLoading(true); setError('');
-    try {
-      const next = await queryRelations(direction, cursor);
-      if (direction === 'source') { setOutgoing(list => [...list, ...next.items]); setOutCursor(next.nextCursor); }
-      else { setIncoming(list => [...list, ...next.items]); setInCursor(next.nextCursor); }
-    } catch (cause) { setError(explain(cause)); }
-    finally { setLoading(false); }
+  async function moreRelations(direction:'source'|'target'){
+    const cursor=direction==='source'?outCursor:inCursor;
+    if(!cursor||relationBusy.current)return;
+    const g=++relationGeneration.current;relationBusy.current=true;setLoading(true);setError('');
+    try{
+      const next=await queryRelations(direction,cursor);
+      if(g!==relationGeneration.current)return;
+      const append=(list:Relation[])=>[...list,...next.items.filter(item=>!list.some(old=>old.id===item.id))];
+      if(direction==='source'){setOutgoing(append);setOutCursor(next.nextCursor);}else{setIncoming(append);setInCursor(next.nextCursor);}
+    }catch(cause){if(g===relationGeneration.current){if(isAuthorityError(cause)){setOutgoing([]);setIncoming([]);setOutCursor(null);setInCursor(null);setCountdowns({});}setError(explain(cause));}}
+    finally{if(g===relationGeneration.current){relationBusy.current=false;setLoading(false);}}
   }
 
   function clearCandidateResults() {
@@ -600,7 +604,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
             <Button variant="secondary" onClick={openPicker}><Link2 className="size-4" /> 添加已有内容</Button>
           </div> : null}</div>
         {loading && !outgoing.length ? <p className="text-sm text-stone-500">正在加载…</p> : null}
-        {!filteredEdges.length && !loading ? <p className="text-sm text-stone-500">{tab === 'events' ? '还没有关联日程，可以使用上面的“新建日程”。' : tab === 'tasks' ? '还没有关联待办，可以使用上面的“新建待办”。' : '还没有相关安排，从上面的快捷按钮开始添加吧。'}</p> : listing(filteredEdges, true, mode === 'page' && modelKey === 'activity' && tab === 'overview')}
+        {!filteredEdges.length && !loading && !error ? <p className="text-sm text-stone-500">{outCursor?'当前已加载范围内暂无匹配内容，可继续加载。':tab === 'events' ? '还没有关联日程，可以使用上面的“新建日程”。' : tab === 'tasks' ? '还没有关联待办，可以使用上面的“新建待办”。' : '还没有相关安排，从上面的快捷按钮开始添加吧。'}</p> : listing(filteredEdges, true, mode === 'page' && modelKey === 'activity' && tab === 'overview')}
         {outCursor ? <Button variant="ghost" disabled={loading} onClick={() => void moreRelations('source')}>加载更多关联</Button> : null}
       </section>
 
