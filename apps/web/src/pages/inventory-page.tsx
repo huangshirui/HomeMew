@@ -85,8 +85,9 @@ export function InventoryPage(){
   useEffect(()=>{if(draft)return;const timer=window.setTimeout(()=>setSearch(searchInput.trim()),320);return()=>window.clearTimeout(timer);},[searchInput,draft]);
   useEffect(()=>{setFormError('');},[draft?.model,draft?.row?.id]);
   const [loading,setLoading]=useState(true);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [sectionError,setSectionError]=useState('');const [revision,setRevision]=useState(0);const [notice,setNotice]=useState('');
+  useEffect(()=>{setTypes([]);},[space]);
   useEffect(()=>{
-    let live=true;setLoading(true);setError('');setSectionError('');setThing(null);setProfile([]);setPlans([]);setTasks([]);setTaskError('');setRows([]);setTypes([]);setDraft(null);
+    let live=true;setLoading(true);setError('');setSectionError('');setThing(null);setProfile([]);setPlans([]);setTasks([]);setTaskError('');setRows([]);setDraft(null);
     if(!space){setLoading(false);return;}
     async function load(){
       if(!space)return;
