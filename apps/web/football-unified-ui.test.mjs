@@ -322,18 +322,18 @@ test('match record button opens a standalone routable detail, not inline selecti
 });
 
 test('competition labels stay on the match row beside the score, not below team names', () => {
-  const row = page.slice(page.indexOf('{matches.map(m => <div key={m.id}'), page.indexOf('!loading && !matches.length'));
+  const row = page.slice(page.indexOf('{matches.map(m => <div key={m.id}'), page.indexOf('!loading && !list.error && !matches.length'));
   assert.match(row, /flex min-w-0 flex-\[1_1_220px\] flex-wrap items-center/);
   assert.match(row, /max-w-44 min-w-0 shrink-0 truncate rounded-lg bg-stone-100/);
   assert.match(row, /competitionNames\.get\(m\.competitionActivityId\)/);
   assert.doesNotMatch(row, /<p className="truncate text-xs text-stone-500"/);
 });
 
-test('matches load forty at a time and only append pages while cursor exists', () => {
-  assert.match(page, /page: \{ limit: 40, \.\.\.\(cursor \? \{ cursor \} : \{\}\) \}/);
+test('matches load twenty at a time and only append pages while cursor exists', () => {
+  assert.match(page, /page:\{limit:20,cursor\}/);
   assert.match(page, /setMatches\(prev => append \? \[\.\.\.prev, \.\.\.result\.items\] : result\.items\)/);
-  assert.match(page, /setNextCursor\(result\.nextCursor\)/);
-  assert.match(page, /\{nextCursor && <Button className="w-full" variant="secondary"/);
+  assert.match(page, /useCursorList<FootballMatch,string>/);
+  assert.match(page, /<CursorListFooter[\s\S]*?hasMore=\{list.cursor!==null\}/);
   assert.match(page, /加载更多比赛/);
 });
 
