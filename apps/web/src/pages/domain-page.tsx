@@ -158,7 +158,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
   const [historyError, setHistoryError] = useState('');
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
-  useModalScrollLock(Boolean(draft || historyFor));
+  useModalScrollLock(Boolean(historyFor));
   const myPersonId = members.find(member => member.userId === user?.id)?.personId;
   const canCreate = Boolean(currentFamily && currentFamily.role !== 'viewer');
   const names = useMemo(() => new Map(members.filter(m => m.personId).map(m => [m.personId!, m.displayName || '家庭成员'])), [members]);
