@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Package, Plus, RefreshCw, Search, SlidersHorizontal, ChevronRight, Tags } from 'lucide-react';
+import { Package, Plus, RefreshCw, Search, SlidersHorizontal, ChevronRight, Tags, Lock, LockOpen, MoreHorizontal } from 'lucide-react';
 import { useHousehold } from '../components/household-provider';
 import { PageHeader } from '../components/ui/page-header';
 import { Button } from '../components/ui/button';
@@ -9,9 +9,11 @@ import { RecordEditorModal } from '../components/ui/record-editor-modal';
 import { RecordTitleField } from '../components/record-title-field';
 import { RecordContent } from '../components/record-content';
 import { RecordIconMark, iconDraftFor, presentationToSave, type RecordIcon, type RecordIconDraft } from '../components/record-icon';
-import { EncryptedProfileFields } from '../components/encrypted-profile-fields';
+import { EncryptedProfileFields, uploadEncryptedDocument } from '../components/encrypted-profile-fields';
+import { useSpaceCrypto } from '../components/space-crypto-provider';
+import { useToast } from '../components/ui/toast';
 import { RecurrenceEditor, describeRule, validateRule, type Rule } from '../components/recurrence-editor';
-import { apiRequest } from '../lib/api-client';
+import { ApiError, apiRequest } from '../lib/api-client';
 import { queryModelRecords, type CanonicalQuery, type CanonicalQueryPage, type CanonicalQueryFilter } from '../lib/canonical-query';
 import { householdErrorMessage } from '../lib/user-facing-error';
 
@@ -72,6 +74,14 @@ function Fields({fields,draft,set}:{fields:Field[];draft:Draft;set:(k:string,v:u
     </label>)}</div>;
 }
 export function InventoryPage(){
+  const {recordId}=useParams<{recordId?:string}>();
+  return <InventoryScreen key={recordId??'list'}/>;
+}
+type DetailTab='overview'|'plans'|'tasks';
+function InventoryScreen(){
+  const toast=useToast(),crypto=useSpaceCrypto();
+  const liveRef=useRef(true);
+  useEffect(()=>{liveRef.current=true;return()=>{liveRef.current=false;};},[]);
   const {currentFamily,members,loading:householdLoading}=useHousehold();
   const navigate=useNavigate();const {recordId}=useParams<{recordId?:string}>();
   const space=currentFamily?.id;const writable=currentFamily?.role!=='viewer'&&Boolean(space);
@@ -79,16 +89,27 @@ export function InventoryPage(){
   const [profile,setProfile]=useState<Row[]>([]);const [plans,setPlans]=useState<Row[]>([]);const [tasks,setTasks]=useState<Row[]>([]);const [taskError,setTaskError]=useState('');const [taskBusy,setTaskBusy]=useState(false);
   const [searchInput,setSearchInput]=useState('');const [search,setSearch]=useState('');const [typeFilter,setTypeFilter]=useState('');
   const [statusFilter,setStatusFilter]=useState('');
+  const [tab,setTab]=useState<DetailTab>('overview');
+  const [visited,setVisited]=useState<DetailTab[]>(['overview']);
+  const [moreOpen,setMoreOpen]=useState(false);
+  const scrollPositions=useRef<Partial<Record<DetailTab,number>>>({});
+  function switchTab(next:DetailTab){if(next===tab)return;scrollPositions.current[tab]=window.scrollY;setVisited(old=>old.includes(next)?old:[...old,next]);setTab(next);requestAnimationFrame(()=>window.scrollTo({top:scrollPositions.current[next]??0}));}
+  const [planRevision,setPlanRevision]=useState(0),[taskRevision,setTaskRevision]=useState(0);
+  const [planLoading,setPlanLoading]=useState(false),[tasksLoading,setTasksLoading]=useState(false),[planError,setPlanError]=useState('');
+  const [profileDraft,setProfileDraft]=useState<Draft|null>(null),[secret,setSecret]=useState(''),[secretChanged,setSecretChanged]=useState(false),[password,setPassword]=useState(''),[unlockError,setUnlockError]=useState(''),[files,setFiles]=useState<File[]>([]),[removedDocs,setRemovedDocs]=useState<string[]>([]),[partial,setPartial]=useState(false),[uncertain,setUncertain]=useState(false);
+  const uploadedDocs=useRef<Map<File,string>>(new Map());
+  const profileCreateId=useRef<string|null>(null);
+  const sensitiveInvalidated=useRef(false);
+  useEffect(()=>{if(secretChanged||files.length||removedDocs.length){sensitiveInvalidated.current=true;setUnlockError('空间已锁定，未保存的加密输入已清除，请重新输入。');}setSecret('');setSecretChanged(false);setPassword('');setFiles([]);setRemovedDocs([]);uploadedDocs.current.clear();},[crypto.lockEpoch]);
   const [params]=useSearchParams();const typeMode=!recordId&&params.get('view')==='types';
   const [filterOpen,setFilterOpen]=useState(false);const [draft,setDraft]=useState<Draft|null>(null);const [formError,setFormError]=useState('');
   const filtersActive=Boolean(searchInput.trim()||typeFilter||statusFilter);
   useEffect(()=>{if(draft)return;const timer=window.setTimeout(()=>setSearch(searchInput.trim()),320);return()=>window.clearTimeout(timer);},[searchInput,draft]);
-  useEffect(()=>{setFormError('');},[draft?.model,draft?.row?.id]);
-  const [loading,setLoading]=useState(true);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [sectionError,setSectionError]=useState('');const [revision,setRevision]=useState(0);const [notice,setNotice]=useState('');
+  const [loading,setLoading]=useState(true);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [sectionError,setSectionError]=useState('');const [revision,setRevision]=useState(0);const [loaded,setLoaded]=useState(false);
   useEffect(()=>{setTypes([]);},[space]);
   useEffect(()=>{
-    let live=true;setLoading(true);setError('');setSectionError('');setThing(null);setProfile([]);setPlans([]);setTasks([]);setTaskError('');setRows([]);setDraft(null);
-    if(!space){setLoading(false);return;}
+    let live=true;setLoading(true);setError('');setSectionError('');
+    if(!space){setLoading(false);setLoaded(true);return;}
     async function load(){
       if(!space)return;
       try{
@@ -101,40 +122,92 @@ export function InventoryPage(){
         }
         const item=await apiRequest<Row>(path(space,'managed_thing',recordId));if(!live)return;setThing(item);
         const key=profileModel(ts.find(t=>t.id===item.typeRef)?.profileModelKey);
-        const [pr,pl,ta]=await Promise.allSettled([key?all(space,key,{filter:relation('thingRef',recordId)}):Promise.resolve([]),all(space,'maintenance_plan',{filter:relation('thingRef',recordId),sort:[{field:'name',direction:'asc'}]}),all(space,'task',{filter:{field:'subject',op:'contains',value:{kind:'record',modelKey:'managed_thing',recordId}},sort:[{field:'dueDate',direction:'asc'}]})]);
+        const pr=await (key?all(space,key,{filter:relation('thingRef',recordId)}):Promise.resolve([])).then(value=>({status:'fulfilled' as const,value}),()=>({status:'rejected' as const}));
         if(!live)return;
         if(pr.status==='fulfilled')setProfile(pr.value);
-        if(pl.status==='fulfilled')setPlans(pl.value);
-        if(ta.status==='fulfilled')setTasks(ta.value);else setTaskError(message(ta.reason));
-        if(pr.status==='rejected'||pl.status==='rejected')setSectionError('专属档案或维护计划读取失败，暂时禁止修改，请刷新后重试。');
+        if(pr.status==='rejected'){setProfile([]);setSectionError('专属档案读取失败，暂时禁止修改，请刷新后重试。');}
         if(pr.status==='fulfilled'&&pr.value.length>1)setSectionError('发现多条专属档案，请先核对数据；暂时禁止修改。');
-      }catch(cause){if(live)setError(message(cause));}finally{if(live)setLoading(false);}
+      }catch(cause){if(live){setError(message(cause));if(cause instanceof ApiError&&[401,403,404].includes(cause.status??0)){setThing(null);setProfile([]);setRows([]);setTypes([]);crypto.lock();}}}finally{if(live){setLoaded(true);setLoading(false);}}
     }void load();return()=>{live=false;};
   },[space,recordId,search,typeFilter,statusFilter,typeMode,revision]);
   const update=(k:string,v:unknown)=>setDraft(d=>d?{...d,data:{...d.data,[k]:v}}:null);
-  const refresh=()=>setRevision(v=>v+1);
+  const plansVisited=visited.includes('plans'),tasksVisited=visited.includes('tasks');
+  useEffect(()=>{if(!space||!recordId||!plansVisited)return;let live=true;setPlanLoading(true);setPlanError('');
+    all(space,'maintenance_plan',{filter:relation('thingRef',recordId),sort:[{field:'name',direction:'asc'}]}).then(v=>{if(live)setPlans(v);},e=>{if(live)setPlanError(message(e));}).finally(()=>{if(live)setPlanLoading(false);});return()=>{live=false;};
+  },[space,recordId,plansVisited,planRevision]);
+  useEffect(()=>{if(!space||!recordId||!tasksVisited)return;let live=true;setTasksLoading(true);setTaskError('');
+    all(space,'task',{filter:{field:'subject',op:'contains',value:{kind:'record',modelKey:'managed_thing',recordId}},sort:[{field:'dueDate',direction:'asc'}]}).then(v=>{if(live)setTasks(v);},e=>{if(live)setTaskError(message(e));}).finally(()=>{if(live)setTasksLoading(false);});return()=>{live=false;};
+  },[space,recordId,tasksVisited,taskRevision]);
+  const refresh=()=>{setRevision(v=>v+1);setPlanRevision(v=>v+1);setTaskRevision(v=>v+1);};
+  const refreshRelated=()=>{setPlanRevision(v=>v+1);setTaskRevision(v=>v+1);};
   const selectedType=types.find(t=>t.id===thing?.typeRef);
   const selectedProfile=profileModel(selectedType?.profileModelKey);
   const canEdit=Boolean(writable&&!loading&&!busy&&!taskBusy&&!error);
   const today=currentFamily?todayIn(currentFamily.timezone):'';
-  function openThing(row?:Row){setNotice('');setDraft(draftFor('managed_thing',thingFields,row,{typeRef:row?.typeRef??'',status:row?.status??'active',ownerPersonIds:row?.ownerPersonIds??[]}));}
-  function openType(row?:Row){setDraft(draftFor('thing_type',typeFields,row,{profileModelKey:row?.profileModelKey??null,status:row?.status??'active'}));}
-  function openPlan(row?:Row){if(!thing)return;setDraft(draftFor('maintenance_plan',planFields,row,{...(!row?{thingRef:thing.id}:{}),status:row?.status??'active',assigneePersonIds:row?.assigneePersonIds??[],recurrence:row?.recurrence??null}));}
+  function resetSensitive(){setSecret('');setSecretChanged(false);setPassword('');setFiles([]);setRemovedDocs([]);setUnlockError('');uploadedDocs.current.clear();profileCreateId.current=null;sensitiveInvalidated.current=false;}
+  function closeDraft(){if(partial||uncertain){if(!window.confirm(partial?'部分内容已保存，关闭将放弃剩余未保存输入。继续关闭？':'提交结果尚未确认，请关闭后核对记录。继续关闭？'))return;}const savedId=partial&&draft?.model==='managed_thing'?draft.row?.id:undefined;setDraft(null);setProfileDraft(null);setPartial(false);setUncertain(false);setFormError('');resetSensitive();if(savedId&&!recordId)navigate('/inventory/'+encodeURIComponent(savedId));else if(partial||uncertain)setRevision(v=>v+1);}
+  function openThing(row?:Row){resetSensitive();setPartial(false);setUncertain(false);setFormError('');setDraft(draftFor('managed_thing',thingFields,row,{typeRef:row?.typeRef??'',status:row?.status??'active',ownerPersonIds:row?.ownerPersonIds??[]}));const key=profileModel(types.find(t=>t.id===row?.typeRef)?.profileModelKey);setProfileDraft(key?draftFor(key,profiles[key].fields,profile[0]):null);}
+  function chooseType(id:string){update('typeRef',id);resetSensitive();const key=profileModel(types.find(t=>t.id===id)?.profileModelKey);setProfileDraft(key?draftFor(key,profiles[key].fields):null);}
+  async function unlockEditor(){if(!password||!profileDraft||crypto.unlocking)return;const p=password;setPassword('');setUnlockError('');try{await crypto.unlock(p,profileDraft.model);}catch{setUnlockError('无法解锁，请检查空间密码及当前权限。');}}
+  const updateProfile=(key:string,val:unknown)=>setProfileDraft(d=>d?{...d,data:{...d.data,[key]:val}}:null);
+  function cleanFields(d:Draft){const data={...d.data};for(const f of fieldsFor(d.model)){if(!(f.key in data)||f.type==='boolean')continue;const s=String(data[f.key]??'').trim();if(f.required&&!s)throw new Error('请输入'+f.label);data[f.key]=s||null;}return data;}
+  async function saveObject(d:Draft){
+    if(!space)return;
+    const data=cleanFields(d);
+    if(d.row?.typeRef||!data.typeRef)delete data.typeRef;
+    else if(!types.some(t=>t.id===data.typeRef&&t.status==='active'))throw new Error('所选物品类型不可用，请重新选择');
+    const pd=profileDraft;
+    const hasProfile=!!pd&&(!!pd.row||Object.values(pd.data).some(v=>v!==null&&v!==''&&v!==undefined)||secretChanged||files.length>0||removedDocs.length>0);
+    const profileData=hasProfile&&pd?cleanFields(pd):null;
+    const encrypted=pd&&(pd.model==='credential_profile'||pd.model==='online_account_profile')?pd.model:null;
+    const sensitive=secretChanged||files.length>0||removedDocs.length>0;
+    if(sensitiveInvalidated.current)throw new Error('加密输入已因锁定清除，请重新录入或确认不保存加密内容。');
+    if(sensitive&&(!encrypted||!crypto.unlocked))throw new Error('请先解锁加密字段');
+    if(secretChanged&&new TextEncoder().encode(secret).length>65536)throw new Error('加密字段不能超过 64 KiB');
+    if(files.some(f=>f.size<1||f.size>100*1024*1024))throw new Error('请选择不超过 100 MiB 的文件');
+    const g=crypto.generation.current;
+    const ensure=()=>{if(!liveRef.current)throw new Error('已离开当前物品');if(sensitive){if(g!==crypto.generation.current)throw new Error('空间已锁定');crypto.current();}};
+    let item=d.row;
+    // All logical validation before the first durable mutation. Track acknowledged
+    // steps and reuse their identities; never replay an unknown create outcome.
+    if(!partial){
+      const presentation=await presentationToSave(space,'managed_thing',d.icon,d.row?.presentation?.icon);ensure();
+      try{item=await apiRequest<Row>(path(space,'managed_thing',d.row?.id),{method:d.row?'PATCH':'POST',body:JSON.stringify({...data,...presentation,...(d.row?{version:d.row.version}:{})})});}
+      catch(e){if(!(e instanceof ApiError)||!e.status||e.status>=500)setUncertain(true);throw e;}
+      if(!liveRef.current)return;
+      setPartial(true);setDraft({...d,row:item,icon:iconDraftFor(item.presentation?.icon)});
+      if(recordId)setThing(item);else setRows(old=>[...old.filter(r=>r.id!==item!.id),item!]);
+    }
+    if(!item)throw new Error('物品保存结果缺失');
+    if(pd&&profileData){
+      ensure();
+      const existing=await all(space,pd.model,{filter:relation('thingRef',item.id)});
+      ensure();
+      if(existing.length>1||(!pd.row&&existing.length)|| (pd.row&&(!existing[0]||existing[0].id!==pd.row.id||existing[0].version!==pd.row.version)))throw new Error('档案状态已变化，请关闭表单后刷新核对，避免覆盖或重复创建。');
+      const profileId=pd.row?.id??(encrypted?(profileCreateId.current??= 'rec_'+window.crypto.randomUUID().replaceAll('-','')):undefined);
+      if(!pd.row){profileData.thingRef=item.id;if(profileId)profileData.id=profileId;}
+      if(encrypted&&secretChanged){const fieldKey=encrypted==='credential_profile'?'credentialNumber':'password';profileData[fieldKey]=secret?await crypto.current().encryptText({spaceId:space,modelKey:encrypted,recordId:profileId!,fieldKey},secret):null;ensure();}
+      if(encrypted==='credential_profile'&&(files.length||removedDocs.length)){
+        const docIds=Array.isArray(pd.row?.documents)?(pd.row.documents as string[]).filter(id=>!removedDocs.includes(id)):[];
+        if(docIds.length+files.length>100)throw new Error('扫描件最多 100 份');
+        for(const file of files){ensure();let id=uploadedDocs.current.get(file);if(!id){id=await uploadEncryptedDocument(crypto,space,encrypted,file,pd.row?.id);ensure();uploadedDocs.current.set(file,id);}docIds.push(id);}
+        profileData.documents=docIds;
+      }
+      ensure();
+      try{const saved=await apiRequest<Row>(path(space,pd.model,pd.row?.id),{method:pd.row?'PATCH':'POST',body:JSON.stringify({...profileData,...(pd.row?{version:pd.row.version}:{})})});if(liveRef.current)setProfile([saved]);}
+      catch(e){if(!(e instanceof ApiError)||!e.status||e.status>=500)setUncertain(true);throw e;}
+    }
+    if(!liveRef.current)return;
+    setDraft(null);setProfileDraft(null);setPartial(false);setUncertain(false);resetSensitive();toast('已保存');
+    if(!recordId)navigate('/inventory/'+encodeURIComponent(item.id));
+  }
+  function openType(row?:Row){setFormError('');setDraft(draftFor('thing_type',typeFields,row,{profileModelKey:row?.profileModelKey??null,status:row?.status??'active'}));}
+  function openPlan(row?:Row){if(!thing)return;setFormError('');setDraft(draftFor('maintenance_plan',planFields,row,{...(!row?{thingRef:thing.id}:{}),status:row?.status??'active',assigneePersonIds:row?.assigneePersonIds??[],recurrence:row?.recurrence??null}));}
   async function save(event:FormEvent){
-    event.preventDefault();if(!space||!draft||!canEdit)return;setBusy(true);setFormError('');setNotice('');
+    event.preventDefault();if(!space||!draft||!canEdit||uncertain)return;setBusy(true);setFormError('');
     try{
-      const data={...draft.data};
-      for(const f of fieldsFor(draft.model)){
-        if(!(f.key in data)||f.type==='boolean')continue;
-        const s=String(data[f.key]??'').trim();if(f.required&&!s)throw new Error('请输入'+f.label);data[f.key]=s||null;
-      }
-      if(draft.model==='managed_thing'){
-        // V3: optional record reference, not nullable. Omit unset values.
-        // Existing classified records retain their type; assigning a type to
-        // an unclassified record is allowed without remapping a Profile.
-        if(draft.row?.typeRef||!data.typeRef)delete data.typeRef;
-        else if(!types.some(t=>t.id===data.typeRef&&t.status==='active'))throw new Error('所选物品类型不可用，请重新选择');
-      }
+      if(draft.model==='managed_thing'){await saveObject(draft);return;}
+      const data=cleanFields(draft);
       // V2: ThingType.key no longer exists. Preserve the Profile mapping of an existing type.
       if(draft.model==='thing_type'&&draft.row)delete data.profileModelKey;
       if(draft.model==='maintenance_plan'){
@@ -146,24 +219,25 @@ export function InventoryPage(){
         const existing=await all(space,draft.model,{filter:relation('thingRef',String(data.thingRef))});
         if(existing.length)throw new Error('档案已存在，请刷新后编辑');
       }
-      const presentation=draft.model==='managed_thing'||draft.model==='thing_type'?await presentationToSave(space,draft.model,draft.icon,draft.row?.presentation?.icon):{};
+      const presentation=draft.model==='thing_type'?await presentationToSave(space,draft.model,draft.icon,draft.row?.presentation?.icon):{};
       const result=await apiRequest<Row>(path(space,draft.model,draft.row?.id),{method:draft.row?'PATCH':'POST',body:JSON.stringify({...data,...presentation,...(draft.row?{version:draft.row.version}:{})})});
-      setDraft(null);setNotice(draft.model==='task'?'维护待办已创建，可在待办模块查看。':'已保存');
-      if(draft.model==='managed_thing'&&!draft.row)navigate('/inventory/'+encodeURIComponent(result.id));
-      refresh();
-    }catch(cause){setFormError(message(cause));}finally{setBusy(false);}
+      if(!liveRef.current)return;setDraft(null);toast('已保存');
+      if(draft.model==='thing_type')setTypes(old=>[...old.filter(t=>t.id!==result.id),result].sort((a,b)=>(a.name??'').localeCompare(b.name??'')));
+      if(draft.model==='maintenance_plan'){setPlans(old=>[...old.filter(t=>t.id!==result.id),result]);refreshRelated();}
+      if(draft.model==='task')setTasks(old=>[...old,result]);
+    }catch(cause){if(liveRef.current)setFormError(message(cause));}finally{if(liveRef.current)setBusy(false);}
   }
   async function actOnTask(task:Row,action:'complete'|'reopen'|'cancel'|'skip-occurrence'){
-    if(!space||!canEdit||taskBusy||taskError||draft)return;
+    if(!space||!canEdit||taskBusy||tasksLoading||taskError||draft)return;
     if((action==='cancel'||action==='skip-occurrence')&&!window.confirm(action==='cancel'?'取消这项维护任务？周期任务取消可能停止后续生成。':'跳过本次维护？下一次任务由周期规则决定。'))return;
-    setTaskBusy(true);setNotice('');
-    try{await apiRequest(path(space,'task',task.id)+'/actions/'+action,{method:'POST',body:JSON.stringify({version:task.version})});refresh();}
+    setTaskBusy(true);
+    try{await apiRequest(path(space,'task',task.id)+'/actions/'+action,{method:'POST',body:JSON.stringify({version:task.version})});if(liveRef.current){refreshRelated();toast('状态已更新');}}
     catch(cause){setTaskError(message(cause));}finally{setTaskBusy(false);}
   }
   async function setLifecycle(model:'managed_thing'|'thing_type'|'maintenance_plan',row:Row,status:string){
-    if(!space||!canEdit||draft||row.status===status)return;
+    if(!space||!canEdit||draft||row.status===status||(model==='maintenance_plan'&&(planLoading||!!planError)))return;
     if(!window.confirm('将“'+(row.name??'')+'”设为'+(statuses[status]??status)+'？'+(model==='maintenance_plan'?'已有任务按平台周期规则保留或处理。':'不会删除关联记录。')))return;
-    setBusy(true);setNotice('');try{await apiRequest(path(space,model,row.id),{method:'PATCH',body:JSON.stringify({status,version:row.version})});setNotice('状态已更新');refresh();}catch(e){setNotice(message(e));}finally{setBusy(false);}
+    setBusy(true);try{const saved=await apiRequest<Row>(path(space,model,row.id),{method:'PATCH',body:JSON.stringify({status,version:row.version})});if(!liveRef.current)return;if(model==='managed_thing')setThing(saved);else if(model==='thing_type')setTypes(old=>old.map(t=>t.id===saved.id?saved:t));else{setPlans(old=>old.map(t=>t.id===saved.id?saved:t));refreshRelated();}toast('状态已更新');}catch(e){toast(message(e),'error');}finally{setBusy(false);}
   }
   const people=(key:string)=>draft&&<fieldset className="space-y-2"><legend className="text-sm font-medium text-stone-700">{key==='ownerPersonIds'?'所有人':'执行人'}</legend><div className="grid grid-cols-2 gap-2">{members.filter(m=>m.personId).map(m=>{const id=m.personId!;const ids=Array.isArray(draft.data[key])?draft.data[key] as string[]:[];return <label key={id} className="flex min-w-0 items-center gap-2 rounded-xl bg-stone-50 p-2 text-sm"><input type="checkbox" checked={ids.includes(id)} onChange={e=>update(key,e.target.checked?[...ids,id]:ids.filter(x=>x!==id))}/>{m.displayName||'家庭成员'}</label>;})}</div></fieldset>;
   const renderStatus=(options:string[])=>draft&&<Select label="状态" value={String(draft.data.status)} onChange={v=>update('status',v)} options={options.map(v=>({value:v,label:statuses[v]??v}))}/>;
@@ -185,32 +259,40 @@ export function InventoryPage(){
       <Select label="状态" value={statusFilter} disabled={busy||!!draft} onChange={setStatusFilter} options={[{value:'',label:'全部状态'},...['active','inactive','lost','disposed','retired'].map(v=>({value:v,label:statuses[v]}))]}/>
       {filtersActive&&<button type="button" className="w-fit text-xs text-emerald-700 hover:underline" onClick={()=>{setSearchInput('');setSearch('');setTypeFilter('');setStatusFilter('');}}>清除筛选</button>}
     </div>}
-    {householdLoading||loading?<Card className="p-5 text-sm text-stone-500">正在加载物品…</Card>:!space?<Card className="p-5">请先选择家庭。</Card>:error?<Card className="space-y-2 p-5 text-sm"><p role="alert">{error}</p><p className="text-stone-500">请确认当前环境已发布物品模型，且 HomeMew 有访问权限。</p><Button onClick={refresh}>重试</Button></Card>:null}
-    {notice&&<p role="status" className="rounded-xl bg-white p-3 text-sm text-stone-700">{notice}</p>}
-    {space&&!loading&&!error&&!recordId&&!typeMode&&<>
-      <Card className="divide-y divide-stone-100">{rows.map(r=><Link key={r.id} to={'/inventory/'+encodeURIComponent(r.id)} className="flex items-center gap-3 p-4 hover:bg-stone-50"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700">{r.presentation?.icon?<RecordIconMark icon={r.presentation.icon} spaceId={space} modelKey="managed_thing" recordId={r.id} className="text-2xl"/>:<Package className="size-5"/>}</span><div className="min-w-0 flex-1"><p className="break-words font-medium">{r.name}</p><p className="text-xs text-stone-500">{r.typeRef?(types.find(t=>t.id===r.typeRef)?.name??'类型不可用'):'未分类'} · {statuses[r.status??'']??r.status}</p></div><span className="shrink-0 text-xs text-amber-700">{expiryLabel(r.expiresOn??undefined,today)}</span><ChevronRight className="size-4 shrink-0 text-stone-400"/></Link>)}{!rows.length&&<div className="space-y-3 p-8 text-center text-sm text-stone-500"><p>{filtersActive?'没有找到符合条件的物品。':'还没有物品记录。'}</p>{filtersActive?<button type="button" className="text-emerald-700" onClick={()=>{setSearchInput('');setSearch('');setTypeFilter('');setStatusFilter('');}}>清除筛选</button>:writable?<Button variant="primary" disabled={!canEdit||!!draft} onClick={()=>openThing()}><Plus className="size-4"/>新增物品</Button>:null}</div>}</Card></>}
-    {space&&!loading&&!error&&!recordId&&typeMode&&<Card className="divide-y divide-stone-100">{types.map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-2 p-4"><div className="min-w-0 flex-1"><p className="break-words font-medium"><RecordIconMark icon={t.presentation?.icon} spaceId={space} modelKey="thing_type" recordId={t.id} className="mr-1"/>{t.name}</p><p className="text-xs text-stone-500">{profileModel(t.profileModelKey)?profiles[profileModel(t.profileModelKey)!].label:'通用物品'} · {statuses[t.status??'']}</p></div>{writable&&<div className="flex flex-wrap gap-2"><Button disabled={!canEdit||!!draft} onClick={()=>openType(t)}>编辑</Button><Button disabled={!canEdit||!!draft} onClick={()=>void setLifecycle('thing_type',t,t.status==='active'?'inactive':'active')}>{t.status==='active'?'停用':'启用'}</Button></div>}</div>)}{!types.length&&<p className="p-5 text-sm text-stone-500">尚无物品类型，请新增。</p>}</Card>}
-    {thing&&!loading&&!error&&<>
-      <Card className="space-y-3 p-5"><div className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0 flex-1"><h2 className="break-words text-xl font-semibold">{space&&<RecordIconMark icon={thing.presentation?.icon} spaceId={space} modelKey="managed_thing" recordId={thing.id} className="mr-2"/>}{thing.name}</h2><p className="text-sm text-stone-500">{thing.typeRef?(selectedType?.name??'类型不可用'):'未分类'} · {statuses[thing.status??'']}</p></div>{writable&&<div className="flex flex-wrap gap-2"><Button disabled={!canEdit||!!draft} onClick={()=>openThing(thing)}>编辑</Button><Button disabled={!canEdit||!!draft} onClick={()=>void setLifecycle('managed_thing',thing,thing.status==='retired'?'active':'retired')}>{thing.status==='retired'?'恢复使用':'退役'}</Button></div>}</div><p className="whitespace-pre-wrap text-sm">{thing.description||'暂无描述'}</p><p className="text-sm">到期日期：{thing.expiresOn||'未设置'} <span className="text-amber-700">{expiryLabel(thing.expiresOn??undefined,today)}</span></p><p className="text-sm">所有人：{thing.ownerPersonIds?.map(id=>members.find(m=>m.personId===id)?.displayName??'成员不可用').join('、')||'未设置'}</p></Card>
+    {householdLoading||(loading&&!loaded)?<Card className="space-y-4 p-5 animate-pulse" aria-label="正在加载物品"><div className="h-7 w-1/3 rounded bg-stone-100"/><div className="h-4 w-1/2 rounded bg-stone-100"/><div className="h-20 rounded bg-stone-100"/></Card>:!space?<Card className="p-5">请先选择家庭。</Card>:error?<Card className="space-y-2 p-5 text-sm"><p role="alert">{error}</p><p className="text-stone-500">请确认当前环境已发布物品模型，且 HomeMew 有访问权限。</p><Button onClick={refresh}>重试</Button></Card>:null}
+    {space&&loaded&&!error&&!recordId&&!typeMode&&<>
+      <Card className="divide-y divide-stone-100">{rows.map(r=><Link key={r.id} to={'/inventory/'+encodeURIComponent(r.id)} className="flex items-center gap-3 p-4 hover:bg-stone-50"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700">{r.presentation?.icon?<RecordIconMark icon={r.presentation.icon} spaceId={space} modelKey="managed_thing" recordId={r.id} className="text-2xl"/>:<Package className="size-5"/>}</span><div className="min-w-0 flex-1"><p className="break-words font-medium">{r.name}</p><p className="text-xs text-stone-500">{r.typeRef?(types.find(t=>t.id===r.typeRef)?.name??'类型不可用'):'未分类'} · {statuses[r.status??'']??r.status}</p></div><span className="shrink-0 text-xs text-amber-700">{expiryLabel(r.expiresOn??undefined,today)}</span><ChevronRight className="size-4 shrink-0 text-stone-400"/></Link>)}{!loading&&!rows.length&&<div className="space-y-3 p-8 text-center text-sm text-stone-500"><p>{filtersActive?'没有找到符合条件的物品。':'还没有物品记录。'}</p>{filtersActive?<button type="button" className="text-emerald-700" onClick={()=>{setSearchInput('');setSearch('');setTypeFilter('');setStatusFilter('');}}>清除筛选</button>:writable?<Button variant="primary" disabled={!canEdit||!!draft} onClick={()=>openThing()}><Plus className="size-4"/>新增物品</Button>:null}</div>}</Card></>}
+    {space&&loaded&&!error&&!recordId&&typeMode&&<Card className="divide-y divide-stone-100">{types.map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-2 p-4"><div className="min-w-0 flex-1"><p className="break-words font-medium"><RecordIconMark icon={t.presentation?.icon} spaceId={space} modelKey="thing_type" recordId={t.id} className="mr-1"/>{t.name}</p><p className="text-xs text-stone-500">{profileModel(t.profileModelKey)?profiles[profileModel(t.profileModelKey)!].label:'通用物品'} · {statuses[t.status??'']}</p></div>{writable&&<div className="flex flex-wrap gap-2"><Button disabled={!canEdit||!!draft} onClick={()=>openType(t)}>编辑</Button><Button disabled={!canEdit||!!draft} onClick={()=>void setLifecycle('thing_type',t,t.status==='active'?'inactive':'active')}>{t.status==='active'?'停用':'启用'}</Button></div>}</div>)}{!loading&&!types.length&&<p className="p-5 text-sm text-stone-500">尚无物品类型，请新增。</p>}</Card>}
+    {recordId&&thing&&<>
+      <Card className="space-y-3 p-5"><div className="flex flex-wrap items-center gap-3"><span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-700">{space&&thing.presentation?.icon?<RecordIconMark icon={thing.presentation.icon} spaceId={space} modelKey="managed_thing" recordId={thing.id} className="text-3xl"/>:<Package className="size-6"/>}</span><div className="min-w-0 flex-1"><h2 className="break-words text-xl font-semibold">{thing.name}</h2><p className="text-sm text-stone-500">{thing.typeRef?(selectedType?.name??'类型不可用'):'未分类'} · {statuses[thing.status??'']}</p></div>{writable&&<div className="relative flex gap-2"><Button variant="primary" disabled={!canEdit||!!draft||!!sectionError} onClick={()=>openThing(thing)}>编辑</Button><Button size="icon" variant="ghost" aria-label="更多操作" aria-expanded={moreOpen} onClick={()=>setMoreOpen(v=>!v)}><MoreHorizontal className="size-5"/></Button>{moreOpen&&<div className="absolute right-0 top-11 z-10 rounded-xl border border-stone-200 bg-white p-1 shadow-lg"><Button variant="ghost" disabled={!canEdit||!!draft} onClick={()=>{setMoreOpen(false);void setLifecycle('managed_thing',thing,thing.status==='retired'?'active':'retired');}}>{thing.status==='retired'?'恢复使用':'退役'}</Button></div>}</div>}</div></Card>
+      <div role="tablist" aria-label="物品详情" className="grid grid-cols-3 gap-2">{([['overview','概览'],['plans','维护计划'],['tasks','任务']] as const).map(([id,label])=><Button key={id} role="tab" aria-selected={tab===id} variant={tab===id?'primary':'secondary'} onClick={()=>switchTab(id)}>{label}</Button>)}</div>
+      <div role="tabpanel" hidden={tab!=='overview'} className="space-y-4">
+      <Card className="space-y-4 p-5"><h2 className="font-semibold">基本信息</h2><dl className="space-y-3 text-sm"><div className="flex justify-between gap-4"><dt className="text-stone-500">所有人</dt><dd className="text-right">{thing.ownerPersonIds?.map(id=>members.find(m=>m.personId===id)?.displayName??'成员不可用').join('、')||'未设置'}</dd></div><div className="flex justify-between gap-4"><dt className="text-stone-500">到期日期</dt><dd>{thing.expiresOn||'未设置'} <span className="text-amber-700">{expiryLabel(thing.expiresOn??undefined,today)}</span></dd></div><div className="flex justify-between gap-4"><dt className="shrink-0 text-stone-500">描述</dt><dd className="min-w-0 whitespace-pre-wrap break-words text-right">{thing.description||'未设置'}</dd></div></dl>
       {sectionError&&<p role="alert" className="text-sm text-amber-800">{sectionError}</p>}
-      {selectedProfile&&<Card className="space-y-3 p-5"><div className="flex justify-between"><h2 className="font-semibold">{profiles[selectedProfile].label}</h2>{writable&&<Button disabled={!canEdit||!!sectionError||!!draft} onClick={()=>setDraft(draftFor(selectedProfile,profiles[selectedProfile].fields,profile[0],profile[0]?{}:{thingRef:thing.id}))}>{profile.length?'编辑':'添加档案'}</Button>}</div>
-      {profile[0]?profiles[selectedProfile].fields.map(f=><p key={f.key} className="text-sm text-stone-700">{f.label}：{f.type==='boolean'?(profile[0][f.key]===true?'是':profile[0][f.key]===false?'否':'未设置'):value(profile[0],f.key)||'未设置'}</p>):<p className="text-sm text-stone-500">暂无档案</p>}
-      {selectedProfile!=='device_profile'&&!profile.length&&<p className="text-xs text-stone-500">请先创建基本档案，再解锁编辑加密字段。</p>}</Card>}
-      {space&&profile.length===1&&(selectedProfile==='credential_profile'||selectedProfile==='online_account_profile')&&<EncryptedProfileFields key={space+':'+profile[0].id+':'+profile[0].version} spaceId={space} modelKey={selectedProfile} recordId={profile[0].id} version={profile[0].version} ciphertext={profile[0][selectedProfile==='credential_profile'?'credentialNumber':'password']} documentIds={profile[0].documents} writable={writable&&!busy&&!taskBusy&&!draft&&!sectionError} onChanged={refresh} />}
-      <Card className="space-y-3 p-5"><div className="flex justify-between"><h2 className="font-semibold">维护计划</h2>{writable&&<Button disabled={!canEdit||!!sectionError||!!draft} onClick={()=>openPlan()}>新增计划</Button>}</div>{plans.map(p=><div key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3"><div className="min-w-0 flex-1 break-words"><p>{p.name}</p><p className="text-xs text-stone-500">{statuses[p.status??'']} · {value(p,'firstDueDate')||'未设置日期'} · {describeRule((p.recurrence??null) as Rule|null)}</p></div>{writable&&<div className="flex flex-wrap justify-end gap-2"><Button disabled={!canEdit||!!sectionError||!!draft} onClick={()=>openPlan(p)}>编辑</Button>{p.status!=='retired'&&<Button disabled={!canEdit||!!sectionError||!!draft} onClick={()=>void setLifecycle('maintenance_plan',p,p.status==='active'?'paused':'active')}>{p.status==='active'?'暂停':'恢复'}</Button>}{p.status!=='retired'&&<Button disabled={!canEdit||!!sectionError||!!draft} onClick={()=>void setLifecycle('maintenance_plan',p,'retired')}>退役</Button>}</div>}</div>)}{!plans.length&&<p className="text-sm text-stone-500">暂无维护计划</p>}</Card>
-      <Card className="space-y-2 p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">维护任务</h2>{writable&&<Button disabled={!canEdit||!!draft} onClick={()=>setDraft(draftFor('task',taskFields,undefined,{subject:{kind:'record',modelKey:'managed_thing',recordId:thing.id},assigneePersonIds:[]}))}>新增任务</Button>}</div>{taskError?<p role="alert" className="text-sm text-amber-800">{taskError} <Button onClick={refresh}>刷新</Button></p>:tasks.map(t=><div key={t.id} className="flex flex-wrap items-center gap-2 border-t border-stone-100 pt-3"><div className="min-w-0 flex-1"><p className={t.status==='completed'?'line-through text-stone-500':''}>{t.name}</p><p className="text-xs text-stone-500">{value(t,'dueDate')||'无截止日期'} · {t.status==='pending'?'待完成':t.status==='completed'?'已完成':'已取消'}{t.recurrenceOccurrenceId?' · 周期生成':''}</p></div>{writable&&<div className="flex flex-wrap justify-end gap-2">{(t.status==='completed'||t.status==='cancelled')?<Button disabled={!canEdit||!!draft} onClick={()=>void actOnTask(t,'reopen')}>重新打开</Button>:<><Button disabled={!canEdit||!!draft} onClick={()=>void actOnTask(t,'complete')}>完成</Button><Button disabled={!canEdit||!!draft} onClick={()=>void actOnTask(t,'cancel')}>取消</Button>{Boolean(t.recurrenceOccurrenceId)&&<Button disabled={!canEdit||!!draft} onClick={()=>void actOnTask(t,'skip-occurrence')}>跳过本次</Button>}</>}</div>}</div>)}{!taskError&&!tasks.length&&<p className="text-sm text-stone-500">暂无关联任务</p>}<Link to="/tasks" className="text-sm text-emerald-700">查看家庭待办</Link></Card>
+      {selectedProfile&&<div className="space-y-3 border-t border-stone-100 pt-4"><h2 className="font-semibold">{profiles[selectedProfile].label}</h2>{profiles[selectedProfile].fields.map(f=><div key={f.key} className="flex justify-between gap-4 text-sm"><span className="shrink-0 text-stone-500">{f.label}</span><span className="min-w-0 break-words text-right">{f.type==='boolean'?(profile[0]?.[f.key]===true?'是':profile[0]?.[f.key]===false?'否':'未设置'):value(profile[0],f.key)||'未设置'}</span></div>)}
+      {space&&(selectedProfile==='credential_profile'||selectedProfile==='online_account_profile')&&<EncryptedProfileFields key={space+':'+thing.id+':'+selectedProfile+':'+tab} spaceId={space} modelKey={selectedProfile} recordId={profile[0]?.id} ciphertext={profile[0]?.[selectedProfile==='credential_profile'?'credentialNumber':'password']} documentIds={profile[0]?.documents}/>}</div>}
+      </Card>
       {space&&<RecordContent key={space+':'+thing.id} spaceId={space} modelKey="managed_thing" recordId={thing.id} writable={writable&&!busy&&!draft&&!taskBusy} />}
+      </div>
+      {plansVisited&&<div role="tabpanel" hidden={tab!=='plans'}>
+      <Card className="space-y-3 p-5"><div className="flex justify-between"><h2 className="font-semibold">维护计划</h2>{writable&&<Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>openPlan()}>新增计划</Button>}</div>{plans.map(p=><div key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3"><div className="min-w-0 flex-1 break-words"><p>{p.name}</p><p className="text-xs text-stone-500">{statuses[p.status??'']} · {value(p,'firstDueDate')||'未设置日期'} · {describeRule((p.recurrence??null) as Rule|null)}</p></div>{writable&&<div className="flex flex-wrap justify-end gap-2"><Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>openPlan(p)}>编辑</Button>{p.status!=='retired'&&<Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>void setLifecycle('maintenance_plan',p,p.status==='active'?'paused':'active')}>{p.status==='active'?'暂停':'恢复'}</Button>}{p.status!=='retired'&&<Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>void setLifecycle('maintenance_plan',p,'retired')}>退役</Button>}</div>}</div>)}{planError&&<p role="alert" className="text-sm text-amber-800">{planError} <Button onClick={()=>setPlanRevision(v=>v+1)}>重试</Button></p>}{planLoading&&<p className="text-sm text-stone-500">加载中…</p>}{!planLoading&&!planError&&!plans.length&&<p className="text-sm text-stone-500">暂无维护计划</p>}</Card></div>}
+      {tasksVisited&&<div role="tabpanel" hidden={tab!=='tasks'}>
+      <Card className="space-y-2 p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">维护任务</h2>{writable&&<Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>{setFormError('');setDraft(draftFor('task',taskFields,undefined,{subject:{kind:'record',modelKey:'managed_thing',recordId:thing.id},assigneePersonIds:[]}));}}>新增任务</Button>}</div>{taskError?<p role="alert" className="text-sm text-amber-800">{taskError} <Button onClick={()=>setTaskRevision(v=>v+1)}>刷新</Button></p>:tasks.map(t=><div key={t.id} className="flex flex-wrap items-center gap-2 border-t border-stone-100 pt-3"><div className="min-w-0 flex-1"><p className={t.status==='completed'?'line-through text-stone-500':''}>{t.name}</p><p className="text-xs text-stone-500">{value(t,'dueDate')||'无截止日期'} · {t.status==='pending'?'待完成':t.status==='completed'?'已完成':'已取消'}{t.recurrenceOccurrenceId?' · 周期生成':''}</p></div>{writable&&<div className="flex flex-wrap justify-end gap-2">{(t.status==='completed'||t.status==='cancelled')?<Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'reopen')}>重新打开</Button>:<><Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'complete')}>完成</Button><Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'cancel')}>取消</Button>{Boolean(t.recurrenceOccurrenceId)&&<Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'skip-occurrence')}>跳过本次</Button>}</>}</div>}</div>)}{tasksLoading&&<p className="text-sm text-stone-500">加载中…</p>}{!tasksLoading&&!taskError&&!tasks.length&&<p className="text-sm text-stone-500">暂无关联任务</p>}<Link to="/tasks" className="text-sm text-emerald-700">查看家庭待办</Link></Card>
+      </div>}
     </>}
     {space&&<div className="flex items-center justify-between gap-3">
       {!recordId&&!typeMode?<Link to="/inventory?view=types" className="inline-flex min-h-10 items-center gap-2 text-sm text-stone-600 hover:text-emerald-700 lg:invisible"><Tags className="size-4"/>类型管理</Link>:<span/>}
       <Button variant="ghost" disabled={loading||busy||taskBusy||!!draft} onClick={refresh}><RefreshCw className="size-4"/>刷新</Button>
     </div>}
-    {draft&&<RecordEditorModal title={(draft.row?'编辑':'新增')+(draft.model==='managed_thing'?'物品':draft.model==='thing_type'?'类型':draft.model==='maintenance_plan'?'维护计划':draft.model==='task'?'维护任务':profiles[draft.model].label)} busy={busy} onClose={()=>{setDraft(null);setFormError('');}} onSubmit={save} error={formError} submitDisabled={!canEdit}>
-      {space&&(draft.model==='managed_thing'||draft.model==='thing_type')&&<RecordTitleField label={draft.model==='managed_thing'?'物品名称 *':'类型名称 *'} icon={draft.icon} original={draft.row?.presentation?.icon} spaceId={space} modelKey={draft.model} recordId={draft.row?.id} disabled={busy} onIconChange={icon=>setDraft(d=>d?{...d,icon}:null)}>
+    {draft&&<RecordEditorModal title={(draft.row?'编辑':'新增')+(draft.model==='managed_thing'?'物品':draft.model==='thing_type'?'类型':draft.model==='maintenance_plan'?'维护计划':draft.model==='task'?'维护任务':profiles[draft.model].label)} busy={busy} onClose={closeDraft} onSubmit={save} error={(partial?'物品基本信息已保存；以下是剩余档案操作。 ':'')+(uncertain?'提交结果不确定，请关闭后刷新核对，避免重复创建。 ':'' )+formError} submitDisabled={!canEdit||uncertain||crypto.unlocking}>
+      <fieldset disabled={partial} className="min-w-0 space-y-4">
+      {space&&(draft.model==='managed_thing'||draft.model==='thing_type')&&<RecordTitleField label={draft.model==='managed_thing'?'物品名称 *':'类型名称 *'} icon={draft.icon} original={draft.row?.presentation?.icon} spaceId={space} modelKey={draft.model} recordId={draft.row?.id} disabled={busy||partial} onIconChange={icon=>setDraft(d=>d?{...d,icon}:null)}>
         <input className={input} required maxLength={draft.model==='managed_thing'?150:100} value={String(draft.data.name??'')} onChange={e=>update('name',e.target.value)}/>
       </RecordTitleField>}
       <Fields fields={fieldsFor(draft.model).filter(f=>!((draft.model==='managed_thing'||draft.model==='thing_type')&&f.key==='name'))} draft={draft} set={update}/>
-      {draft.model==='managed_thing'&&<><Select label="类型（选填）" value={String(draft.data.typeRef??'')} disabled={!!draft.row?.typeRef} onChange={v=>update('typeRef',v)} options={[{value:'',label:'未分类'},...types.filter(t=>t.status==='active'||t.id===draft.data.typeRef).map(t=>({value:t.id,label:t.name??'未命名'})),...(draft.row?.typeRef&&!types.some(t=>t.id===draft.row?.typeRef)?[{value:draft.row.typeRef,label:'类型不可用'}]:[])]}/>{draft.row?.typeRef?<p className="text-xs text-stone-500">已分类物品暂不支持更换类型，以保留专属档案。</p>:<p className="text-xs text-stone-500">可以先保存物品，之后再补充类型。</p>}{renderStatus(['active','inactive','lost','disposed','retired'])}{people('ownerPersonIds')}</>}
+      {draft.model==='managed_thing'&&<><Select label="类型（选填）" value={String(draft.data.typeRef??'')} disabled={!!draft.row?.typeRef||partial} onChange={chooseType} options={[{value:'',label:'未分类'},...types.filter(t=>t.status==='active'||t.id===draft.data.typeRef).map(t=>({value:t.id,label:t.name??'未命名'})),...(draft.row?.typeRef&&!types.some(t=>t.id===draft.row?.typeRef)?[{value:draft.row.typeRef,label:'类型不可用'}]:[])]}/>{draft.row?.typeRef?<p className="text-xs text-stone-500">已分类物品暂不支持更换类型，以保留专属档案。</p>:<p className="text-xs text-stone-500">可以先保存物品，之后再补充类型。</p>}{renderStatus(['active','inactive','lost','disposed','retired'])}{people('ownerPersonIds')}</>}
+      </fieldset>
+      {draft.model==='managed_thing'&&profileDraft&&<div className="space-y-3 border-t border-stone-100 pt-4"><h3 className="font-semibold">{profiles[profileDraft.model as ProfileModel].label}</h3><Fields fields={fieldsFor(profileDraft.model).map(f=>({...f,required:!!f.required&&(!!profileDraft.row||Object.values(profileDraft.data).some(v=>v!==null&&v!==''&&v!==undefined)||secretChanged||files.length>0)}))} draft={profileDraft} set={updateProfile}/>{(profileDraft.model==='credential_profile'||profileDraft.model==='online_account_profile')&&<div className="space-y-3"><div className="flex items-center justify-between text-sm"><span>{profileDraft.model==='credential_profile'?'证件号':'账号密码'}</span>{crypto.unlocked?<Button variant="ghost" onClick={crypto.lock}><LockOpen className="size-4"/>锁定</Button>:<Lock className="size-4 text-stone-500"/>}</div>{crypto.unlocked?<><input className={input} type="password" autoComplete="off" placeholder={typeof profileDraft.row?.[profileDraft.model==='credential_profile'?'credentialNumber':'password']==='string'?'已设置，留空保持原值':'选填'} value={secret} onChange={e=>{setSecret(e.target.value);setSecretChanged(Boolean(e.target.value));sensitiveInvalidated.current=false;}}/>{typeof profileDraft.row?.[profileDraft.model==='credential_profile'?'credentialNumber':'password']==='string'&&<Button variant="ghost" onClick={()=>{setSecret('');setSecretChanged(true);sensitiveInvalidated.current=false;}}>清除原值</Button>}{secretChanged&&!secret&&<p className="text-xs text-amber-800">保存时清除原值。</p>}</>:<><p className="rounded-xl bg-stone-50 p-3 text-sm text-stone-500">{typeof profileDraft.row?.[profileDraft.model==='credential_profile'?'credentialNumber':'password']==='string'?'••••••••••':'未设置'}</p><div className="flex items-center gap-2"><input className={input} type="password" autoComplete="off" placeholder="空间密码" value={password} onChange={e=>setPassword(e.target.value)}/><Button disabled={!password||crypto.unlocking||busy} onClick={()=>void unlockEditor()}>解锁</Button></div></>}{profileDraft.model==='credential_profile'&&<div className="space-y-2"><p className="text-sm font-medium">证件扫描件</p>{Array.isArray(profileDraft.row?.documents)&&(profileDraft.row.documents as string[]).map((id,index)=><div key={id} className="flex items-center justify-between text-sm"><span>{removedDocs.includes(id)?'待移除 · ':''}扫描件 {index+1}</span>{crypto.unlocked&&<Button variant="ghost" onClick={()=>{setRemovedDocs(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);sensitiveInvalidated.current=false;}}>{removedDocs.includes(id)?'撤销':'移除'}</Button>}</div>)}{crypto.unlocked?<><input type="file" multiple className="block w-full text-sm" onChange={e=>{setFiles(Array.from(e.target.files??[]));sensitiveInvalidated.current=false;}}/><p className="text-xs text-stone-500">{files.length?files.length+' 份待上传 · ':''}保存时在本机加密上传。</p></>:<p className="text-sm text-stone-500">解锁后可添加加密附件。</p>}</div>}{unlockError&&<p role="alert" className="text-sm text-amber-800">{unlockError}</p>}{sensitiveInvalidated.current&&<Button variant="ghost" onClick={()=>{sensitiveInvalidated.current=false;setUnlockError('');}}>不保存已清除的加密输入</Button>}</div>}</div>}
       {draft.model==='thing_type'&&<><Select label="专属档案" value={String(draft.data.profileModelKey??'')} disabled={!!draft.row} onChange={v=>update('profileModelKey',v||null)} options={[{value:'',label:'无'},...Object.entries(profiles).map(([value,p])=>({value,label:p.label}))]}/>{renderStatus(['active','inactive'])}</>}
       {draft.model==='maintenance_plan'&&<>{renderStatus(['active','paused','retired'])}{people('assigneePersonIds')}<RecurrenceEditor value={(draft.data.recurrence??null) as Rule|null} firstDate={String(draft.data.firstDueDate??'')} onChange={v=>update('recurrence',v)} disabled={busy}/></>}
       {draft.model==='task'&&people('assigneePersonIds')}

@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { ToastProvider } from './components/ui/toast';
 import { ActivityReporter } from './components/activity-reporter';
 import { AppShell } from './components/app-shell';
 import { HouseholdProvider } from './components/household-provider';
@@ -22,6 +23,7 @@ export function App() {
   return (
     <SessionGate>
       <ActivityReporter />
+      <ToastProvider>
       <HouseholdProvider>
         <Routes>
           <Route element={<AppShell />}>
@@ -52,6 +54,7 @@ export function App() {
           <Route path="*" element={<Navigate replace to="/" />} />
         </Routes>
       </HouseholdProvider>
+      </ToastProvider>
     </SessionGate>
   );
 }

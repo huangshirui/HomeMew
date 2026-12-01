@@ -21,7 +21,7 @@ async function loadSdk():Promise<BrowserCryptoSdk>{
   const sdk=await import(/* @vite-ignore */ sdkAsset) as SdkModule;
   return sdk.createBrowserCryptoSdk();
 }
-export function useSpaceCrypto(spaceId:string,modelKey:string){
+export function useSpaceCryptoSession(spaceId:string){
   const sdk=useRef<BrowserCryptoSdk|null>(null);
   const generation=useRef(0),lastUse=useRef(0);
   const [unlocked,setUnlocked]=useState(false),[unlocking,setUnlocking]=useState(false),[lockEpoch,setLockEpoch]=useState(0);
@@ -36,7 +36,7 @@ export function useSpaceCrypto(spaceId:string,modelKey:string){
     }
     touch();return sdk.current;
   },[spaceId,lock,touch]);
-  const unlock=useCallback(async(password:string)=>{
+  const unlock=useCallback(async(password:string,modelKey:string)=>{
     lock();const g=generation.current;setUnlocking(true);
     let instance:BrowserCryptoSdk|null=null;
     try{
@@ -51,7 +51,7 @@ export function useSpaceCrypto(spaceId:string,modelKey:string){
       lastUse.current=Date.now();setUnlocked(true);
     }catch(e){instance?.lockAll();if(g===generation.current){sdk.current=null;setUnlocked(false);}throw e;}
     finally{if(g===generation.current)setUnlocking(false);}
-  },[spaceId,modelKey,lock]);
+  },[spaceId,lock]);
   useEffect(()=>{
     const tick=()=>{if(lastUse.current&&Date.now()-lastUse.current>=idleMs)lock();};
     const activity=()=>{tick();touch();};
@@ -60,6 +60,6 @@ export function useSpaceCrypto(spaceId:string,modelKey:string){
     window.addEventListener('pagehide',lock);window.addEventListener('pointerdown',activity);window.addEventListener('keydown',activity);
     document.addEventListener('visibilitychange',hidden);
     return()=>{window.clearInterval(timer);window.removeEventListener('pagehide',lock);window.removeEventListener('pointerdown',activity);window.removeEventListener('keydown',activity);document.removeEventListener('visibilitychange',hidden);lock();};
-  },[spaceId,modelKey,lock,touch]);
+  },[spaceId,lock,touch]);
   return {unlocked,unlocking,unlock,lock,current,generation,lockEpoch};
 }
