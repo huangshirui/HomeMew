@@ -59,7 +59,8 @@ test('SDK is pinned and generated at build time, not copied into repository',()=
 
 test('inventory reuses native record icon presentation and bounded icon BFF',()=>{
   assert.match(page,/presentationToSave\(space,draft.model,draft.icon/);
-  assert.match(page,/<RecordIconField/);
+  assert.match(page,/<RecordTitleField/);
+  assert.match(read('./src/components/record-title-field.tsx'),/<RecordIconField/);
   assert.match(page,/modelKey="managed_thing"/);
   assert.match(page,/modelKey="thing_type"/);
   assert.match(read('./worker.mjs'),/person_group\|managed_thing\|thing_type/);
@@ -73,4 +74,28 @@ test('inventory lifecycle retains history and uses governed task Actions',()=>{
   assert.match(page,/JSON.stringify\(\{status,version:row.version\}\)/);
   assert.match(page,/and:\[relation\('typeRef',typeFilter\),\{field:'status',op:'eq'/);
   assert.doesNotMatch(page,/method:'DELETE'/);
+});
+
+
+test('inventory inherits HomeMew mobile header and on-demand filters',()=>{
+  assert.match(page, /mobileActions=/);
+  assert.match(page, /aria-expanded=\{filterOpen\}/);
+  assert.match(page, /!typeMode&&filterOpen/);
+  assert.match(page, /mobileBackTo=\{recordId\|\|typeMode\?/);
+  assert.match(page, /\/inventory\?view=types/);
+  assert.match(page, /variant="ghost" disabled=\{loading\|\|busy\|\|taskBusy\|\|!!draft\}/);
+});
+test('inventory, Content and encrypted editors share responsive host modal',()=>{
+  const modal=read('./src/components/ui/record-editor-modal.tsx');
+  for(const source of [page,content,encrypted]){
+    assert.match(source, /<RecordEditorModal/);
+    assert.doesNotMatch(source, /<form className=/);
+  }
+  assert.match(modal,/useModalScrollLock\(\)/);
+  assert.match(modal,/showScrollbarWhileScrolling/);
+  assert.match(modal,/role="dialog" aria-modal="true"/);
+  assert.match(modal,/items-end.*sm:items-center/);
+  assert.match(modal,/max-h-\[90dvh\]/);
+  assert.match(modal,/safe-area-inset-bottom/);
+  assert.match(encrypted,/if\(!crypto.unlocking\)setUnlockOpen\(false\)/);
 });
