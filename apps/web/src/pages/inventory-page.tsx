@@ -1,3 +1,4 @@
+import { FilterPanel } from '../components/ui/filter-panel';
 import { RefreshButton } from '../components/ui/refresh-button';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useMatch, useSearchParams } from 'react-router-dom';
@@ -283,23 +284,23 @@ function InventoryScreen({recordId,visible,externalRevision,onChanged,onOpenDeta
   return <div className="space-y-4">
     <PageHeader title={recordId?'物品详情':typeMode?'类型管理':'物品管理'} mobileBackTo={recordId||typeMode?'/inventory':undefined}
       mobileActions={<>
-        {!recordId&&!typeMode&&<Button size="icon" variant="secondary" className="size-10" disabled={busy||!!draft} aria-expanded={filterOpen} aria-label={filtersActive?'搜索与筛选（已启用）':'搜索与筛选'} title="搜索与筛选" onClick={()=>setFilterOpen(v=>!v)}><SlidersHorizontal className="size-4"/></Button>}
+        {!recordId&&!typeMode&&<Button size="icon" variant="secondary" className="size-10" disabled={busy||!!draft} aria-expanded={filterOpen} aria-controls="inventory-search-filters" aria-label={filtersActive?'搜索与筛选（已启用）':'搜索与筛选'} title="搜索与筛选" onClick={()=>setFilterOpen(v=>!v)}><SlidersHorizontal className="size-4"/></Button>}
         {!recordId&&writable&&<Button size="icon" className="size-10" variant="primary" disabled={!canEdit||!!draft} aria-label={typeMode?'新增类型':'新增物品'} title={typeMode?'新增类型':'新增物品'} onClick={()=>typeMode?openType():openThing()}><Plus className="size-4"/></Button>}
       </>}>
       {recordId||typeMode?<Link className="text-sm text-stone-500 hover:text-emerald-800" to="/inventory">返回物品</Link>:<>
         <Link to="/inventory?view=types" className="inline-flex h-10 items-center gap-2 rounded-2xl px-4 text-sm font-medium text-stone-700 ring-1 ring-stone-200 bg-white"><Tags className="size-4"/>类型管理</Link>
-        <Button variant="secondary" disabled={busy||!!draft} aria-expanded={filterOpen} onClick={()=>setFilterOpen(v=>!v)}><SlidersHorizontal className="size-4"/>搜索与筛选{filtersActive?' · 已筛选':''}</Button>
+        <Button variant="secondary" disabled={busy||!!draft} aria-expanded={filterOpen} aria-controls="inventory-search-filters" onClick={()=>setFilterOpen(v=>!v)}><SlidersHorizontal className="size-4"/>搜索与筛选{filtersActive?' · 已筛选':''}</Button>
       </>}
       {!recordId&&writable&&<Button variant="primary" disabled={!canEdit||!!draft} onClick={()=>typeMode?openType():openThing()}><Plus className="size-4"/>{typeMode?'新增类型':'新增物品'}</Button>}
     </PageHeader>
     {space&&!recordId&&<div className="flex items-center justify-between gap-2">{!typeMode&&<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500"><Link to="/inventory?view=types" className="inline-flex shrink-0 items-center gap-1 text-sm text-stone-600 hover:text-emerald-700 lg:hidden"><Tags className="size-4"/>类型管理</Link><span className="hidden sm:inline">{statusFilter?statuses[statusFilter]:'全部状态'}的物品</span><select aria-label="物品排序" className="min-w-0 max-w-full rounded-lg bg-transparent py-1 text-xs" value={order} onChange={e=>setOrder(e.target.value as InventoryOrder)}><option value="priority">到期风险优先</option><option value="expiry-asc">到期日 · 从早到晚</option><option value="expiry-desc">到期日 · 从晚到早</option><option value="name">名称</option></select></div>}<RefreshButton loading={loading||list.loading||list.more} disabled={busy||taskBusy||!!draft} onRefresh={refresh}/></div>}
-    {space&&!recordId&&!typeMode&&filterOpen&&<div className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,0.7fr)] lg:items-end">
+    {space&&!recordId&&!typeMode&&filterOpen&&<FilterPanel id="inventory-search-filters" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,.7fr)_minmax(0,.7fr)] lg:items-end">
       <label className={fieldLabel+' sm:col-span-2 lg:col-span-1'}>搜索物品<span className="relative block"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-stone-400"/><input type="search" aria-label="搜索物品" className={input+' pl-9'} value={searchInput} maxLength={100} onChange={e=>setSearchInput(e.target.value)} placeholder="搜索物品名称或描述"/></span></label>
       <Select label="类型" value={typeFilter} disabled={busy||!!draft} onChange={setTypeFilter} options={[{value:'',label:'全部类型'},...types.map(t=>({value:t.id,label:t.name??'未命名'}))]}/>
       <Select label="状态" value={statusFilter} disabled={busy||!!draft} onChange={changeStatus} options={[{value:'',label:'全部状态'},...['active','inactive','lost','disposed','retired'].map(v=>({value:v,label:statuses[v]}))]}/>
       <Select label="有效期" value={expiry} onChange={v=>setExpiry(v as ExpiryMode)} options={[{value:'all',label:'全部有效期'},{value:'expired',label:'已到期'},{value:'soon',label:'30 天内到期'}]}/>
       {filtersActive&&<button type="button" className="w-fit text-xs text-emerald-700 hover:underline" onClick={clearFilters}>清除筛选</button>}
-    </div>}
+    </FilterPanel>}
     {householdLoading||((recordId||typeMode)&&loading&&!loaded)?<Card className="space-y-4 p-5 animate-pulse" aria-label="正在加载物品"><div className="h-7 w-1/3 rounded bg-stone-100"/><div className="h-4 w-1/2 rounded bg-stone-100"/><div className="h-20 rounded bg-stone-100"/></Card>:!space?<Card className="p-5">请先选择家庭。</Card>:error?<Card className="space-y-2 p-5 text-sm"><p role="alert">{error}</p><p className="text-stone-500">请确认当前环境已发布物品模型，且 HomeMew 有访问权限。</p><Button onClick={refresh}>重试</Button></Card>:null}
     {space&&!error&&!recordId&&!typeMode&&<>
       {(reminders?.expired||reminders?.soon||expiry!=='all')&&<div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 text-xs">
