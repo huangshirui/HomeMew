@@ -7,11 +7,13 @@ import { RecordEditorModal } from './ui/record-editor-modal';
 import { apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
 
-type Entry={id:string;type:'text'|'link'|'file';title:string|null;value:string|{url:string}|{fileId:string;name:string;contentType:string;size:number};version:number;sortOrder:number};
+type Entry={id:string;createdAt:string;type:'text'|'link'|'file';title:string|null;value:string|{url:string}|{fileId:string;name:string;contentType:string;size:number};version:number;sortOrder:number};
 type Page={items:Entry[];nextCursor:string|null};
 type Upload={id:string;destination:string;upload:{method:string;url:string;headers:Record<string,string>}};
 type FileInfo={id:string;name:string;url:string};
 const pageSize=20;
+const ordered=(items:Entry[])=>[...items].sort((a,b)=>a.sortOrder-b.sortOrder||a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+type ContentProps={spaceId:string;modelKey:string;recordId:string;writable:boolean;defaultExpanded?:boolean;title?:string};
 const imageTypes=new Set(['image/jpeg','image/png','image/webp','image/gif','image/avif']);
 type Draft={type:Entry['type'];title:string;text:string;file:File|null;entry?:Entry};
 const blank=():Draft=>({type:'text',title:'',text:'',file:null});
@@ -38,20 +40,20 @@ function ContentImage({root,entry}:{root:string;entry:Entry}){
   },[near,root,entry.id,entry.version]);
   return <div ref={ref} className="min-h-20 overflow-hidden rounded-xl bg-stone-50">{src?<img src={src} loading="lazy" decoding="async" alt={entry.title??'补充图片'} className="max-h-[65vh] w-auto max-w-full object-contain"/>:<p className="p-4 text-sm text-stone-500">{failed?'图片加载失败，可下载原文件。':'图片加载中…'}</p>}</div>;
 }
-export function RecordContent({spaceId,modelKey,recordId,writable,defaultExpanded=false,title='补充内容'}:{spaceId:string;modelKey:string;recordId:string;writable:boolean;defaultExpanded?:boolean;title?:string}){
+export function RecordContent(props:ContentProps){return <ContentDocument key={JSON.stringify([props.spaceId,props.modelKey,props.recordId])} {...props}/>;}
+function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=false,title='补充内容'}:ContentProps){
   const toast=useToast();
   const [expanded,setExpanded]=useState(defaultExpanded),[started,setStarted]=useState(defaultExpanded),[editing,setEditing]=useState(false);
   const sentinel=useRef<HTMLDivElement>(null);
   const root='/api/lifespace/core/v1/spaces/'+encodeURIComponent(spaceId)+'/models/'+encodeURIComponent(modelKey)+'/records/'+encodeURIComponent(recordId)+'/content';
   const [entries,setEntries]=useState<Entry[]>([]),[cursor,setCursor]=useState<string|null>(null),[draft,setDraft]=useState<Draft|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0);
-  const generation=useRef(0);
+  const generation=useRef(0),paging=useRef(false);
   useEffect(()=>{if(!started)return;let live=true;generation.current++;setLoading(true);setError('');
     apiRequest<Page>(root+'?limit='+pageSize).then(p=>{if(live){setEntries(p.items);setCursor(p.nextCursor);}}).catch(e=>{if(live)setError(fail(e));}).finally(()=>{if(live)setLoading(false);});
     return()=>{live=false;generation.current++;};
   },[root,revision,started]);
-  useEffect(()=>{setEntries([]);setCursor(null);setDraft(null);setEditing(false);setBusy(false);setStarted(defaultExpanded);setExpanded(defaultExpanded);},[root,defaultExpanded]);
   function refresh(){setRevision(x=>x+1);}
-  async function more(){if(!cursor||busy||loading)return;const g=generation.current;setLoading(true);setError('');try{const p=await apiRequest<Page>(root+'?limit='+pageSize+'&cursor='+encodeURIComponent(cursor));if(g===generation.current){setEntries(old=>[...old,...p.items.filter(n=>!old.some(o=>o.id===n.id))]);setCursor(p.nextCursor);}}catch(e){if(g===generation.current)setError(fail(e));}finally{if(g===generation.current)setLoading(false);}}
+  async function more(){if(!cursor||busy||loading||paging.current)return;paging.current=true;const g=generation.current;setLoading(true);setError('');try{const p=await apiRequest<Page>(root+'?limit='+pageSize+'&cursor='+encodeURIComponent(cursor));if(g===generation.current){setEntries(old=>ordered([...old,...p.items.filter(n=>!old.some(o=>o.id===n.id))]));setCursor(p.nextCursor);}}catch(e){if(g===generation.current)setError(fail(e));}finally{paging.current=false;if(g===generation.current)setLoading(false);}}
   useEffect(()=>{const node=sentinel.current;if(!expanded||!cursor||loading||busy||error||!node)return;const observer=new IntersectionObserver(items=>{if(items.some(x=>x.isIntersecting))void more();},{rootMargin:'250px'});observer.observe(node);return()=>observer.disconnect();},[expanded,cursor,loading,busy,error]);
   async function save(e:FormEvent){e.preventDefault();if(!draft||!writable||busy||loading)return;const g=generation.current;setBusy(true);setError('');
     try{
@@ -74,7 +76,7 @@ export function RecordContent({spaceId,modelKey,recordId,writable,defaultExpande
       else{if(!draft.text.trim())throw new Error('请输入内容');value=draft.text;}
       if(g!==generation.current)return;
       const saved=draft.entry?await apiRequest<Entry>(root+'/'+encodeURIComponent(draft.entry.id),{method:'PATCH',body:JSON.stringify({title,version:draft.entry.version,...(value===undefined?{}:{value})})}):await apiRequest<Entry>(root,post({type:draft.type,title,value}));
-      if(g===generation.current){setDraft(null);if(draft.entry)setEntries(old=>old.map(o=>o.id===saved.id?saved:o));else if(!cursor)setEntries(old=>[...old,saved].sort((a,b)=>a.sortOrder-b.sortOrder));else refresh();toast('已保存');}
+      if(g===generation.current){setDraft(null);setEntries(old=>ordered([...old.filter(o=>o.id!==saved.id),saved]));toast('已保存');}
     }catch(e){if(g===generation.current)setError(fail(e));}finally{if(g===generation.current)setBusy(false);}
   }
   async function remove(entry:Entry){if(!writable||busy||loading||!window.confirm('删除这条补充内容？'))return;const g=generation.current;setBusy(true);setError('');try{await apiRequest(root+'/'+encodeURIComponent(entry.id),{method:'DELETE',body:JSON.stringify({version:entry.version})});if(g===generation.current){setEntries(old=>old.filter(o=>o.id!==entry.id));toast('已删除');}}catch(e){if(g===generation.current)setError(fail(e));}finally{if(g===generation.current)setBusy(false);}}
@@ -86,7 +88,7 @@ export function RecordContent({spaceId,modelKey,recordId,writable,defaultExpande
     const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=entry.value.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(e){if(g===generation.current)setError(fail(e));}finally{if(g===generation.current)setBusy(false);}}
   function edit(entry:Entry){setError('');setDraft({entry,type:entry.type,title:entry.title??'',text:typeof entry.value==='string'?entry.value:'url' in entry.value?entry.value.url:'',file:null});}
-  return <Card className="space-y-3 p-5"><div className="flex items-center justify-between gap-2"><button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left font-semibold" aria-expanded={expanded} onClick={()=>{setExpanded(v=>!v);setStarted(true);}}><FileText className="size-4 text-stone-500"/>{title}{expanded?<ChevronUp className="ml-auto size-4"/>:<ChevronDown className="ml-auto size-4"/>}</button>{expanded&&writable&&<Button variant="ghost" disabled={busy||!!draft} onClick={()=>setEditing(v=>!v)}>{editing?'完成':<><Pencil className="size-4"/>编辑</>}</Button>}</div>
+  return <Card className="space-y-3 p-5"><div className="flex items-center justify-between gap-2"><button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left font-semibold" aria-expanded={expanded} onClick={()=>{setExpanded(v=>!v);setStarted(true);}}><FileText className="size-4 text-stone-500"/>{title}{expanded?<ChevronUp className="ml-auto size-4"/>:<ChevronDown className="ml-auto size-4"/>}</button>{expanded&&<Button variant="ghost" disabled={busy||loading||!!draft} onClick={refresh} aria-label="刷新补充内容">刷新</Button>}{expanded&&writable&&<Button variant="ghost" disabled={busy||!!draft} onClick={()=>setEditing(v=>!v)}>{editing?'完成':<><Pencil className="size-4"/>编辑</>}</Button>}</div>
     {expanded&&<><div className="space-y-5 text-sm leading-7">{entries.map(entry=><article key={entry.id} className="min-w-0 space-y-2">
       {entry.title&&<h3 className="break-words font-semibold">{entry.title}</h3>}
       {entry.type==='text'&&typeof entry.value==='string'&&<p className="whitespace-pre-wrap break-words">{entry.value}</p>}
