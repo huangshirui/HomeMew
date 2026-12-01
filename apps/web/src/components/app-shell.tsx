@@ -21,6 +21,7 @@ import {
   Package,
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { SpaceCryptoProvider } from './space-crypto-provider';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { cn } from '../lib/cn';
 import { useHousehold, type FamilyMember } from './household-provider';
@@ -315,7 +316,7 @@ function HouseholdErrorBanner() {
 }
 
 export function AppShell() {
-  const { currentFamily } = useHousehold();
+  const { currentFamily,user } = useHousehold();
   const { pathname } = useLocation();
   const segments = pathname.split('/').filter(Boolean);
   const containerDetail = segments.length === 2 && ['activities', 'goals', 'habits'].includes(segments[0]);
@@ -345,7 +346,7 @@ export function AppShell() {
           'mx-auto max-w-7xl px-4 pt-3 sm:px-6 sm:pt-5 lg:px-8 lg:pb-10 lg:pt-8',
           nestedPage ? 'pb-8' : 'pb-[calc(4.5rem+env(safe-area-inset-bottom))]',
         )}>
-          <Outlet key={currentFamily?.id ?? 'no-family'} />
+          <SpaceCryptoProvider key={(user?.id??'no-user')+':'+(currentFamily?.id??'no-family')} spaceId={currentFamily?.id??''}><Outlet key={currentFamily?.id ?? 'no-family'} /></SpaceCryptoProvider>
         </main>
       </div>
       {!nestedPage ? <MobileBottomNav /> : null}
