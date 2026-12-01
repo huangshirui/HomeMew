@@ -1,3 +1,4 @@
+import { controlClass } from '../components/ui/form-control';
 import { useListReturn } from '../lib/use-list-return';
 import { useCursorList } from '../lib/use-cursor-list';
 import { CursorListFooter } from '../components/ui/cursor-list-footer';
@@ -36,7 +37,7 @@ import {
   performanceDraft, performancePayload, performanceTitle, queryAllBounded, readPerformanceSchema,
 } from './football-domain';
 
-const input = 'h-10 w-full min-w-0 rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-emerald-500';
+const input = controlClass;
 const label = 'block space-y-1 text-sm font-medium text-stone-700';
 const quickTypes = ['goal', 'assist', 'shot', 'key_pass', 'successful_dribble', 'tackle', 'interception', 'clearance'];
 // The eight curated icons belong to HomeMew UX, not to the LifeSpace event model.
