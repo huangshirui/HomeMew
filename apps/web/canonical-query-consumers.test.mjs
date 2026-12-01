@@ -13,10 +13,10 @@ test('Web Task, Wish, and Event lists use the LifeSpace structured Canonical Que
   assert.match(helper, /records\/query/);
   assert.match(helper, /method: 'POST'/);
   assert.match(helper, /context\?: \{ viewingTimezone: string \}/);
-  assert.match(tasks, /queryModelRecords<TaskRecord>\(currentFamily\.id, 'task'/);
+  assert.match(tasks, /queryModelRecords<TaskRecord>\(currentFamily!\.id,'task'/);
   assert.match(tasks, /search: \{ text: query \}/);
   assert.match(tasks, /field: 'status', op: 'eq'/);
-  assert.match(wishes, /queryModelRecords<WishRecord>\(currentFamily\.id, 'wish'/);
+  assert.match(wishes, /queryModelRecords<WishRecord>\(currentFamily!\.id,'wish'/);
   assert.match(wishes, /field: 'status', op: 'eq'/);
   assert.match(calendar, /queryModelRecords<EventRecord>\(currentFamily\.id, 'event'/);
   assert.match(calendar, /field: 'when'/);
