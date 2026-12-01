@@ -12,12 +12,12 @@ import { householdErrorMessage } from '../lib/user-facing-error';
 type Model = 'managed_thing' | 'thing_type' | 'device_profile' | 'credential_profile' | 'online_account_profile' | 'maintenance_plan' | 'task';
 type Row = { id: string; version: number; name?: string; description?: string | null; typeRef?: string; thingRef?: string; status?: string; key?: string; profileModelKey?: string | null; ownerPersonIds?: string[]; expiresOn?: string | null; [key: string]: unknown };
 type Field = { key: string; label: string; type?: 'date' | 'text' | 'boolean' | 'textarea'; required?: boolean; max?: number };
-const profiles = {
+type ProfileModel = 'device_profile' | 'credential_profile' | 'online_account_profile';
+const profiles: Record<ProfileModel,{label:string;fields:Field[]}> = {
   device_profile: { label: '设备档案', fields: [{key:'brand',label:'品牌'},{key:'model',label:'型号'},{key:'serialNumber',label:'序列号'},{key:'acquiredDate',label:'购入日期',type:'date'},{key:'warrantyExpiresOn',label:'保修到期日',type:'date'}] },
   credential_profile: { label: '证照档案', fields: [{key:'issuingAuthority',label:'签发机构'},{key:'issuingCountry',label:'签发国家或地区'},{key:'issuedOn',label:'签发日期',type:'date'},{key:'validFrom',label:'生效日期',type:'date'},{key:'permanentValidity',label:'永久有效',type:'boolean'}] },
   online_account_profile: { label: '互联网账号档案', fields: [{key:'provider',label:'服务提供商',required:true},{key:'accountIdentifier',label:'账号标识'},{key:'registeredOn',label:'注册日期',type:'date'}] },
-} satisfies Record<string,{label:string;fields:Field[]}>;
-type ProfileModel = keyof typeof profiles;
+};
 function profileModel(value: unknown): ProfileModel | null { return typeof value === 'string' && Object.hasOwn(profiles,value) ? value as ProfileModel : null; }
 const statuses: Record<string,string> = {active:'使用中',inactive:'停用',lost:'遗失',disposed:'已处置',retired:'已退役',paused:'暂停'};
 const thingFields: Field[] = [{key:'name',label:'物品名称',required:true,max:150},{key:'description',label:'描述',type:'textarea',max:5000},{key:'expiresOn',label:'到期日期',type:'date'}];
