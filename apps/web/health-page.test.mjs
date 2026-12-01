@@ -61,6 +61,14 @@ test('bounded growth and on-demand query and file access',()=>{
  test('health uses real member avatars outside the remounted tab content',()=>{
   assert.match(page,/import \{ MemberAvatar \} from '\.\.\/components\/app-shell'/u);
   assert.match(page,/choices\.map\(m=><button key=\{m\.id\}.*?<MemberAvatar member=\{m\}/u);
-  assert.ok(page.indexOf('<MemberAvatar member={m}')<page.indexOf("<div key={currentFamily.id+':'+selected.personId+':'+tab+':'+revision}"));
+  assert.ok(page.indexOf('<MemberAvatar member={m}')<page.indexOf("<div key={currentFamily.id+':'+selected.personId+':'+tab}"));
   assert.doesNotMatch(page,/media\/users|\/api\/v1\/me/u);
+ });
+
+ test('health refresh revalidates authority without remounting same-scope content',()=>{
+  assert.match(page,/setVerifiedSpace\(spaceId\);setVerifiedRevision\(revision\)/u);
+  assert.match(page,/setModels\(\[\]\);setVerifiedSpace\(''\);setAccessError/u);
+  assert.match(page,/!append&&loadedScope!==scope/u);
+  assert.match(page,/<HealthRefreshContext.Provider value=\{verifiedRevision\}/u);
+  assert.doesNotMatch(page,/key=\{currentFamily.id\+':'\+selected.personId\+':'\+tab\+':'\+revision\}/u);
  });
