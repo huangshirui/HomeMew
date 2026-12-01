@@ -1,3 +1,4 @@
+import { FilterPanel } from '../components/ui/filter-panel';
 import { useToast } from '../components/ui/toast';
 import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
@@ -618,8 +619,7 @@ export function FootballPage() {
       </div>
     </div>}
     {!spaceId ? <Card className="p-6">请先选择家庭。</Card> : !managing && <>
-      {!isDetail && !selected && filterOpen && <div id="football-search-filters"
-        className="space-y-3 rounded-3xl bg-white p-3 shadow-sm ring-1 ring-stone-200/80 sm:p-4">
+      {!isDetail && !selected && filterOpen && <FilterPanel id="football-search-filters">
         <form className="flex flex-wrap items-center gap-2" role="search"
           onSubmit={e => { e.preventDefault(); setAppliedSearch(searchInput.trim()); }}>
           <label className="min-w-0 flex-1">
@@ -648,7 +648,7 @@ export function FootballPage() {
             value={filters.opponentTeamId} onChange={id => onFilter({opponentTeamId:id})}/>
           <Button variant="ghost" onClick={() => {setFilters({ ...blankFilters(), playerPersonId: personId }); setSearchInput(''); setAppliedSearch('');}}>重置筛选</Button>
         </div>
-      </div>}
+      </FilterPanel>}
       {!isDetail && tab === 'record' && <>
         <h2 className="text-base font-semibold">比赛记录</h2>
         {loading && matches.length===0 && <Card className="p-6 text-sm text-stone-500">正在查询比赛…</Card>}
