@@ -1,0 +1,177 @@
+{
+  "specVersion": "0.1-experiment",
+  "id": "inventory",
+  "title": "物品管理",
+  "status": "draft",
+  "generationReady": false,
+  "scope": "current_space",
+  "authority": "LifeSpace",
+  "modelContracts": {
+    "primary": {
+      "key": "managed_thing",
+      "stagingVersion": 2
+    },
+    "classification": {
+      "key": "thing_type",
+      "stagingVersion": 1
+    },
+    "profiles": [
+      {
+        "key": "device_profile",
+        "stagingVersion": 2,
+        "reverseLookupField": "thingRef"
+      },
+      {
+        "key": "credential_profile",
+        "stagingVersion": 2,
+        "reverseLookupField": "thingRef"
+      },
+      {
+        "key": "online_account_profile",
+        "stagingVersion": 2,
+        "reverseLookupField": "thingRef"
+      }
+    ],
+    "related": [
+      {
+        "key": "maintenance_plan",
+        "stagingVersion": 1,
+        "reverseLookupField": "thingRef",
+        "verifyField": true
+      },
+      {
+        "key": "task",
+        "stagingVersion": 11,
+        "reverseLookupField": "subject"
+      }
+    ],
+    "contractStatus": "Prior staging review; exact active Registry definitions, versions, query shape and grants must be captured before generating runtime code."
+  },
+  "views": [
+    {
+      "id": "inventory_list",
+      "purpose": "物品列表、搜索、类型筛选",
+      "model": "managed_thing",
+      "operations": [
+        "query"
+      ],
+      "pagination": "cursor"
+    },
+    {
+      "id": "thing_detail",
+      "purpose": "物品详情、类型专属档案、Content、维护计划和关联待办",
+      "model": "managed_thing",
+      "operations": [
+        "get"
+      ],
+      "relatedLoading": "lazy; use server-side reference filters; no full-space scans"
+    },
+    {
+      "id": "thing_editor",
+      "purpose": "创建编辑物品及对应档案",
+      "model": "managed_thing",
+      "operations": [
+        "create",
+        "update"
+      ],
+      "concurrency": "platform version"
+    },
+    {
+      "id": "type_management",
+      "purpose": "类型管理",
+      "model": "thing_type",
+      "operations": [
+        "query",
+        "get",
+        "create",
+        "update"
+      ]
+    },
+    {
+      "id": "maintenance_editor",
+      "purpose": "维护计划及单次关联待办",
+      "model": "maintenance_plan",
+      "operations": [
+        "query",
+        "get",
+        "create",
+        "update"
+      ],
+      "taskCreation": "Explicit user-confirmed Task.subject; automatic plan execution must be verified separately."
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "content",
+      "required": true,
+      "policy": "LifeSpace Content and File; verify published operations and permissions"
+    },
+    {
+      "id": "client_encryption",
+      "required": true,
+      "policy": "Use approved client crypto contract; fail closed on unsupported encrypted edits; never persist decrypted data or keys"
+    },
+    {
+      "id": "recurrence",
+      "required": true,
+      "policy": "Use published MaintenancePlan recurrence definition; no duplicate scheduler"
+    }
+  ],
+  "targets": [
+    {
+      "id": "homemew-web",
+      "stack": "React/TypeScript/Vite",
+      "entry": "家庭生活 / 物品管理 (proposed)",
+      "boundary": "existing same-origin Web BFF",
+      "firstValidation": "Web Preview / LifeSpace Staging"
+    },
+    {
+      "id": "homemew-mini",
+      "stack": "native TypeScript/WXML/WXSS",
+      "entry": "更多 / 物品管理",
+      "boundary": "explicit stable Mini BFF product routes",
+      "firstValidation": "mocked CI then device against verified Production BFF",
+      "runtimeCodeDownload": false
+    }
+  ],
+  "offline": {
+    "existingMiniStartupPreview": "unchanged; 48h bounded read-only preview",
+    "inventoryPersistentCache": false,
+    "offlineWrites": false,
+    "webOfflineExpansion": "not in this draft; separate scope confirmation"
+  },
+  "invariants": [
+    "No HomeMew business database, new Worker, duplicated authorization or generic Mini model proxy",
+    "Existing HomeMew Application and selected family Space; LifeSpace enforces user authority",
+    "Preserve request errors, expectedVersion semantics, date-only fields and pagination",
+    "No plaintext credentials, decrypted document data or keys in persistent cache, logs or fixtures",
+    "No platform change or production release without separate approval"
+  ],
+  "experiment": {
+    "trackingIssue": 207,
+    "inputs": [
+      "exact Registry definitions and versions",
+      "accepted HomeMew decisions and host conventions",
+      "this versioned application spec"
+    ],
+    "outputs": [
+      "Web vertical slice",
+      "Mini vertical slice and explicit BFF contract",
+      "tests and regeneration diff",
+      "generation/adaptation record"
+    ],
+    "acceptance": [
+      "actual staging reverse query and Content read/write",
+      "cross-Space denial and version conflict",
+      "type-specific form and encrypted-field behavior",
+      "same spec produces both host targets",
+      "spec change can regenerate affected behavior without erasing hand-written host adapters"
+    ],
+    "deferred": [
+      "generic generator framework",
+      "runtime generated code",
+      "new offline mutation synchronization",
+      "automatic maintenance execution until confirmed"
+    ]
+  }
+}
