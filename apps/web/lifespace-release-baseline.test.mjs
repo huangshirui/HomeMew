@@ -98,3 +98,18 @@ test('reviewed Core 0.55 remains fail-closed for partial schema upgrades and env
     assert.throws(() => assertLifeSpaceStatus(payload('core', environment, '0.55.0', undefined), 'core', environment), /must be an integer/);
   }
 });
+
+
+test('inventory Preview accepts only reviewed Core 0.61 with schema 89 or newer; production pin is unchanged', () => {
+  for (const schema of [89, '89', 90]) {
+    assert.equal(assertLifeSpaceStatus(payload('core', 'staging', '0.61.0', schema), 'core', 'staging').schemaVersion, schema);
+  }
+  for (const schema of [82, 87, 88]) {
+    assert.throws(() => assertLifeSpaceStatus(payload('core', 'staging', '0.61.0', schema), 'core', 'staging'), /schema is behind/);
+  }
+  for (const version of ['0.56.0', '0.57.0', '0.58.0', '0.59.0', '0.60.0', '0.62.0']) {
+    assert.throws(() => assertLifeSpaceStatus(payload('core', 'staging', version, 89), 'core', 'staging'), /contract mismatch/);
+  }
+  assert.throws(() => assertLifeSpaceStatus(payload('core', 'production', '0.61.0', 89), 'core', 'production'), /contract mismatch/);
+  assert.throws(() => assertLifeSpaceStatus(payload('core', 'production', '0.61.0', 89), 'core', 'staging'), /environment staging/);
+});

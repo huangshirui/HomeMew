@@ -24,7 +24,11 @@ export const LIFESPACE_RELEASE_BASELINE = Object.freeze({
     // intermediate schemas or unknown future contracts. Keep 0.54 for production.
     compatibleContractVersions: Object.freeze(['0.54.0', '0.55.0']),
     minimumSchemaVersion: 79,
-    minimumSchemaByContract: Object.freeze({ '0.54.0': 79, '0.55.0': 82 }),
+    // Inventory Preview uses the additive Content and Task.subject contracts.
+    // LifeSpace #673/#675: Core 0.61.0, schema 89, Task v11.
+    // Staging only until the production contract/model rollout is reviewed.
+    stagingOnlyContractVersions: Object.freeze(['0.61.0']),
+    minimumSchemaByContract: Object.freeze({ '0.54.0': 79, '0.55.0': 82, '0.61.0': 89 }),
   }),
 });
 
@@ -48,7 +52,10 @@ export function assertLifeSpaceStatus(payload, service, environment) {
     throw new Error(`${service} schemaVersion must be an integer, got ${String(data.schemaVersion ?? 'unknown')}`);
   }
 
-  const compatibleContractVersions = expected.compatibleContractVersions ?? [expected.contractVersion];
+  const compatibleContractVersions = [
+    ...(expected.compatibleContractVersions ?? [expected.contractVersion]),
+    ...(environment === 'staging' ? expected.stagingOnlyContractVersions ?? [] : []),
+  ];
   if (!compatibleContractVersions.includes(data.contractVersion)) {
     throw new Error(
       `${service} contract mismatch: HomeMew accepts ${compatibleContractVersions.join(', ')}, got ${String(data.contractVersion ?? 'unknown')}`,
