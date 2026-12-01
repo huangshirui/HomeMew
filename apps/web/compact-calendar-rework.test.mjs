@@ -73,6 +73,10 @@ test('dialog surfaces prevent backdrop scrolling and use auto-hidden thin scroll
   assert.match(hook, /window\.scrollTo\(0, scrollY\)/u);
   assert.match(behavior, /setTimeout/u);
   assert.match(css, /\.scrollbar-overlay\.is-scrolling/u);
-  assert.match(calendar, /useModalScrollLock\(Boolean\(draft \|\| expandedDay\)\)/u);
-  assert.match(tasks, /<ModalScrollLock \/>/u);
+  assert.match(calendar, /useModalScrollLock\(Boolean\(expandedDay\)\)/u);
+  assert.match(calendar, /<FormDrawer/u);
+  assert.match(tasks, /<FormDrawer/u);
+  const drawer = source('./src/components/ui/form-drawer.tsx');
+  assert.match(drawer, /useModalScrollLock\(\)/u);
+  assert.match(drawer, /onScroll=\{showScrollbarWhileScrolling\}/u);
 });
