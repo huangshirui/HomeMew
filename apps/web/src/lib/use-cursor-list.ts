@@ -13,12 +13,12 @@ export function useCursorList<T extends {id:string},C>({queryKey,revision,enable
   const commit=useCallback((value:Snapshot<T,C>)=>{ref.current=value;setState(value);},[]);
   useEffect(()=>{
     if(!enabled)return;
-    if(applied.current?.key===queryKey&&applied.current.revision===revision)return;
+    if(applied.current?.key===queryKey&&applied.current.revision===revision&&!ref.current.error)return;
     const g=++serial.current;inFlight.current=true;
     const old=ref.current.key===queryKey?ref.current:blank<T,C>(queryKey);
     commit({...old,loading:true,more:false,error:'',moreError:''});
     const api=latest.current;
-    void api.load(null).then(p=>{if(g!==serial.current)return;applied.current={key:queryKey,revision};commit({key:queryKey,items:p.items,cursor:p.nextCursor,loaded:true,loading:false,more:false,error:'',moreError:''});},e=>{if(g!==serial.current)return;const prev=api.authorityError(e)?blank<T,C>(queryKey):ref.current;commit({...prev,loaded:true,loading:false,more:false,error:api.errorMessage(e),moreError:''});}).finally(()=>{if(g===serial.current)inFlight.current=false;});
+    void api.load(null).then(p=>{if(g!==serial.current)return;applied.current={key:queryKey,revision};commit({key:queryKey,items:p.items,cursor:p.nextCursor,loaded:true,loading:false,more:false,error:'',moreError:''});},e=>{if(g!==serial.current)return;const denied=api.authorityError(e);if(denied)applied.current=null;const prev=denied?blank<T,C>(queryKey):ref.current;commit({...prev,loaded:true,loading:false,more:false,error:api.errorMessage(e),moreError:''});}).finally(()=>{if(g===serial.current)inFlight.current=false;});
     return()=>{serial.current++;inFlight.current=false;};
   },[queryKey,revision,enabled,commit]);
   const more=useCallback(async()=>{
