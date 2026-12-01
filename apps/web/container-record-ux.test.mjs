@@ -23,10 +23,11 @@ test('Linked records show hydrated title/summary instead of internal record ID',
 test('Goal and Habit lifecycle operations are only in a separate menu with confirmation', () => {
   assert.match(actions, /export function lifecycleOptions/);
   assert.match(actions, /export function RecordLifecycleMenu/);
-  assert.match(actions, /<details ref=\{menu\}/);
+  assert.match(actions, /<RecordActionMenu/);
+  assert.match(read('./src/components/ui/record-action-menu.tsx'),/aria-expanded=/);
   assert.match(actions, /window\.confirm/);
   assert.match(actions, /onAction\(action\.key\)/);
-  assert.match(actions, /aria-label=\{\`更多操作：\$\{recordName\}\`\}/);
+  assert.match(actions, /label=\{\`更多操作：\$\{recordName\}\`\}/);
   assert.match(domain, /<RecordLifecycleMenu model=\{modelKey\}/);
   assert.match(relations, /<RecordLifecycleMenu model=\{modelKey\}/);
   assert.doesNotMatch(domain, /onClick=\{\(\) => void action\(record,'abandon'\)\}/);
@@ -39,7 +40,7 @@ test('Goal and Habit lifecycle operations are only in a separate menu with confi
 test('No extra model data writes or unbounded queries for relation titles', () => {
   assert.match(relations, /sourceRecord\?: RelatedRecord; targetRecord\?: RelatedRecord/);
   assert.doesNotMatch(relations, /Promise\.all\(outgoing\.map\(/);
-  assert.match(relations, /limit: '50'/);
+  assert.match(relations, /limit: '20'/);
 });
 test('candidate picker supports Wish title and does not expose raw IDs as labels', () => {
   assert.match(relations, /type Candidate = RelatedRecord & \{ id: string \}/);
