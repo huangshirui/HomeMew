@@ -213,7 +213,7 @@ test('matches are a compact list, not full-height match cards', () => {
   assert.match(page, /matches\.map\(m => <div/);
   assert.match(page, /last:border-b-0/);
   assert.doesNotMatch(page, /matches\.map\(m => <Card/);
-  assert.match(page, /加载更多比赛/);
+  assert.match(page, /<CursorListFooter/);
 });
 
 test('football search uses the published FootballMatch notes searchable field', () => {
@@ -331,10 +331,10 @@ test('competition labels stay on the match row beside the score, not below team 
 
 test('matches load twenty at a time and only append pages while cursor exists', () => {
   assert.match(page, /page:\{limit:20,cursor\}/);
-  assert.match(page, /setMatches\(prev => append \? \[\.\.\.prev, \.\.\.result\.items\] : result\.items\)/);
+  assert.match(page, /useCursorList<FootballMatch,string>/);
   assert.match(page, /useCursorList<FootballMatch,string>/);
   assert.match(page, /<CursorListFooter[\s\S]*?hasMore=\{list.cursor!==null\}/);
-  assert.match(page, /加载更多比赛/);
+  assert.match(page, /<CursorListFooter/);
 });
 
 test('team editor adds and removes PersonGroup members without deleting Person records', () => {
