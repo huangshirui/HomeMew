@@ -86,3 +86,9 @@ select:not([multiple]):not([size]) {
 .scrollbar-overlay.is-scrolling::-webkit-scrollbar-thumb {
   background: rgb(168 162 158 / 0.58);
 }
+
+/* Shared responsive form drawer entrance. Reduced motion rules above apply. */
+@keyframes form-drawer-bottom { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes form-drawer-right { from { transform: translateX(100%); } to { transform: translateX(0); } }
+.form-drawer-panel { animation: form-drawer-bottom 220ms cubic-bezier(.2,.7,.2,1) both; }
+@media (min-width: 640px) { .form-drawer-panel { animation-name: form-drawer-right; } }
