@@ -1,5 +1,4 @@
-import { useEffect, useRef } from 'react';
-import { MoreHorizontal } from 'lucide-react';
+import { RecordActionMenu } from './ui/record-action-menu';
 
 export type LifecycleModel = 'activity' | 'goal' | 'habit';
 export type ActivityStatus = 'planned' | 'active' | 'completed' | 'cancelled';
@@ -60,44 +59,8 @@ export function RecordLifecycleMenu({ model, status, recordName, disabled, onAct
   onAction: (action: LifecycleAction) => void;
   onEdit?: () => void;
 }) {
-  const menu = useRef<HTMLDetailsElement>(null);
-  const options = lifecycleOptions(model, status);
-  useEffect(() => {
-    function closeOutside(event: PointerEvent) {
-      if (menu.current && !menu.current.contains(event.target as Node)) menu.current.removeAttribute('open');
-    }
-    function closeEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape') menu.current?.removeAttribute('open');
-    }
-    document.addEventListener('pointerdown', closeOutside);
-    document.addEventListener('keydown', closeEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside);
-      document.removeEventListener('keydown', closeEscape);
-    };
-  }, []);
-  useEffect(() => { if (disabled) menu.current?.removeAttribute('open'); }, [disabled]);
-  if (!onEdit && !options.length) return null;
-
-  function choose(action: MenuAction) {
-    menu.current?.removeAttribute('open');
-    if (!window.confirm(`${action.label}「${recordName}」？\n${action.confirmation}`)) return;
-    onAction(action.key);
-  }
-
-  return <details ref={menu} className="relative shrink-0">
-    <summary aria-label={`更多操作：${recordName}`} aria-disabled={disabled}
-      onClick={event => { if (disabled) event.preventDefault(); }}
-      onKeyDown={event => { if (disabled && (event.key === 'Enter' || event.key === ' ')) event.preventDefault(); }}
-      className={`flex size-9 cursor-pointer list-none items-center justify-center rounded-xl text-stone-600 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 [&::-webkit-details-marker]:hidden ${disabled ? 'pointer-events-none opacity-50' : ''}`}>
-      <MoreHorizontal className="size-5" />
-    </summary>
-    <div className="absolute right-0 top-full z-30 mt-1 min-w-40 rounded-xl border border-stone-200 bg-white p-1 shadow-xl">
-      {onEdit ? <button type="button" disabled={disabled} onClick={() => { menu.current?.removeAttribute('open'); onEdit(); }}
-        className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-stone-50 disabled:opacity-50">编辑</button> : null}
-      {options.map(option => <button key={option.key} type="button" disabled={disabled}
-        className={`w-full rounded-lg px-3 py-2 text-left text-sm disabled:opacity-50 ${option.danger ? 'text-rose-700 hover:bg-rose-50' : 'text-stone-700 hover:bg-stone-50'}`}
-        onClick={() => choose(option)}>{option.label}</button>)}
-    </div>
-  </details>;
+  return <RecordActionMenu label={`更多操作：${recordName}`} disabled={disabled} actions={[
+    ...(onEdit?[{key:'edit',label:'编辑',run:onEdit}]:[]),
+    ...lifecycleOptions(model,status).map(action=>({key:action.key,label:action.label,danger:action.danger,run:()=>{if(window.confirm(`${action.label}「${recordName}」？\n${action.confirmation}`))onAction(action.key);}})),
+  ]}/>;
 }
