@@ -1,6 +1,7 @@
+import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Gift, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, UserRound, X } from 'lucide-react';
+import { Gift, Plus, RotateCcw, Sparkles, Trash2, UserRound, X } from 'lucide-react';
 import { RecordTitleField } from '../components/record-title-field';
 import { useHousehold } from '../components/household-provider';
 import { RecordIconMark, emptyIconDraft, iconDraftFor, presentationToSave, type RecordIcon, type RecordIconDraft } from '../components/record-icon';
@@ -199,12 +200,12 @@ export function WishesPage() {
 
       {!currentFamily ? <Card className="grid min-h-72 place-items-center p-8 text-sm text-stone-500">请先创建或加入一个家庭。</Card> : (
         <>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex rounded-2xl bg-stone-100 p-1">
               <button type="button" className={`rounded-xl px-4 py-2 text-sm font-medium ${tab === 'open' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500'}`} onClick={() => setTab('open')}>愿望</button>
               <button type="button" className={`rounded-xl px-4 py-2 text-sm font-medium ${tab === 'fulfilled' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500'}`} onClick={() => setTab('fulfilled')}>已实现</button>
             </div>
-            <Button variant="ghost" size="icon" aria-label="刷新" disabled={loading} onClick={() => setRefreshToken((value) => value + 1)}><RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} /></Button>
+            <RefreshButton loading={loading} onRefresh={()=>setRefreshToken(v=>v+1)}/>
           </div>
 
           {error ? <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-100">{error}</div> : null}
