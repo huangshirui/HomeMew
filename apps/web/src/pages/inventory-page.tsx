@@ -5,6 +5,7 @@ import { useHousehold } from '../components/household-provider';
 import { PageHeader } from '../components/ui/page-header';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
+import { RecordContent } from '../components/record-content';
 import { apiRequest } from '../lib/api-client';
 import { queryModelRecords, type CanonicalQuery, type CanonicalQueryPage, type CanonicalQueryFilter } from '../lib/canonical-query';
 import { householdErrorMessage } from '../lib/user-facing-error';
@@ -69,12 +70,12 @@ export function InventoryPage(){
   const navigate=useNavigate();const {recordId}=useParams<{recordId?:string}>();
   const space=currentFamily?.id;const writable=currentFamily?.role!=='viewer'&&Boolean(space);
   const [types,setTypes]=useState<Row[]>([]);const [rows,setRows]=useState<Row[]>([]);const [thing,setThing]=useState<Row|null>(null);
-  const [profile,setProfile]=useState<Row[]>([]);const [plans,setPlans]=useState<Row[]>([]);
+  const [profile,setProfile]=useState<Row[]>([]);const [plans,setPlans]=useState<Row[]>([]);const [tasks,setTasks]=useState<Row[]>([]);const [taskError,setTaskError]=useState('');const [taskBusy,setTaskBusy]=useState(false);
   const [searchInput,setSearchInput]=useState('');const [search,setSearch]=useState('');const [typeFilter,setTypeFilter]=useState('');
   const [typeMode,setTypeMode]=useState(false);const [draft,setDraft]=useState<Draft|null>(null);
   const [loading,setLoading]=useState(true);const [busy,setBusy]=useState(false);const [error,setError]=useState('');const [sectionError,setSectionError]=useState('');const [revision,setRevision]=useState(0);const [notice,setNotice]=useState('');
   useEffect(()=>{
-    let live=true;setLoading(true);setError('');setSectionError('');setThing(null);setProfile([]);setPlans([]);setRows([]);setTypes([]);setDraft(null);
+    let live=true;setLoading(true);setError('');setSectionError('');setThing(null);setProfile([]);setPlans([]);setTasks([]);setTaskError('');setRows([]);setTypes([]);setDraft(null);
     if(!space){setLoading(false);return;}
     async function load(){
       if(!space)return;
@@ -88,10 +89,11 @@ export function InventoryPage(){
         }
         const item=await apiRequest<Row>(path(space,'managed_thing',recordId));if(!live)return;setThing(item);
         const key=profileModel(ts.find(t=>t.id===item.typeRef)?.profileModelKey);
-        const [pr,pl]=await Promise.allSettled([key?all(space,key,{filter:relation('thingRef',recordId)}):Promise.resolve([]),all(space,'maintenance_plan',{filter:relation('thingRef',recordId),sort:[{field:'name',direction:'asc'}]})]);
+        const [pr,pl,ta]=await Promise.allSettled([key?all(space,key,{filter:relation('thingRef',recordId)}):Promise.resolve([]),all(space,'maintenance_plan',{filter:relation('thingRef',recordId),sort:[{field:'name',direction:'asc'}]}),all(space,'task',{filter:{field:'subject',op:'contains',value:{kind:'record',modelKey:'managed_thing',recordId}},sort:[{field:'dueDate',direction:'asc'}]})]);
         if(!live)return;
         if(pr.status==='fulfilled')setProfile(pr.value);
         if(pl.status==='fulfilled')setPlans(pl.value);
+        if(ta.status==='fulfilled')setTasks(ta.value);else setTaskError(message(ta.reason));
         if(pr.status==='rejected'||pl.status==='rejected')setSectionError('专属档案或维护计划读取失败，暂时禁止修改，请刷新后重试。');
         if(pr.status==='fulfilled'&&pr.value.length>1)setSectionError('发现多条专属档案，请先核对数据；暂时禁止修改。');
       }catch(cause){if(live)setError(message(cause));}finally{if(live)setLoading(false);}
@@ -140,6 +142,11 @@ export function InventoryPage(){
       refresh();
     }catch(cause){setNotice(message(cause));}finally{setBusy(false);}
   }
+  async function actOnTask(task:Row,action:'complete'|'reopen'){
+    if(!space||!canEdit||taskBusy||taskError)return;setTaskBusy(true);setNotice('');
+    try{await apiRequest(path(space,'task',task.id)+'/actions/'+action,{method:'POST',body:JSON.stringify({version:task.version})});refresh();}
+    catch(cause){setTaskError(message(cause));}finally{setTaskBusy(false);}
+  }
   const people=(key:string)=>draft&&<fieldset className="space-y-2"><legend className="text-sm font-medium">{key==='ownerPersonIds'?'所有人':'执行人'}</legend><div className="flex flex-wrap gap-3">{members.filter(m=>m.personId).map(m=>{const id=m.personId!;const ids=Array.isArray(draft.data[key])?draft.data[key] as string[]:[];return <label key={id} className="flex items-center gap-1 text-sm"><input type="checkbox" checked={ids.includes(id)} onChange={e=>update(key,e.target.checked?[...ids,id]:ids.filter(x=>x!==id))}/>{m.displayName||'家庭成员'}</label>;})}</div></fieldset>;
   const renderStatus=(options:string[])=>draft&&<Select label="状态" value={String(draft.data.status)} onChange={v=>update('status',v)} options={options.map(v=>({value:v,label:statuses[v]??v}))}/>;
   return <div className="space-y-4">
@@ -160,8 +167,8 @@ export function InventoryPage(){
       {profile[0]?profiles[selectedProfile].fields.map(f=><p key={f.key} className="text-sm text-stone-700">{f.label}：{f.type==='boolean'?(profile[0][f.key]===true?'是':profile[0][f.key]===false?'否':'未设置'):value(profile[0],f.key)||'未设置'}</p>):<p className="text-sm text-stone-500">暂无档案</p>}
       {selectedProfile!=='device_profile'&&<p className="rounded-xl bg-stone-50 p-3 text-xs text-stone-500">加密字段暂未开放：证照编号、扫描件或密码需要客户端 Crypto SDK；不会以明文保存。</p>}</Card>}
       <Card className="space-y-3 p-5"><div className="flex justify-between"><h2 className="font-semibold">维护计划</h2>{writable&&<Button disabled={!canEdit||!!sectionError} onClick={()=>openPlan()}>新增计划</Button>}</div>{plans.map(p=><div key={p.id} className="flex items-center justify-between gap-2 border-t border-stone-100 pt-3"><div><p>{p.name}</p><p className="text-xs text-stone-500">{statuses[p.status??'']} · {value(p,'firstDueDate')||'未设置日期'} · {p.recurrence?'周期维护':'无重复规则'}</p></div>{writable&&<Button disabled={!canEdit||!!sectionError} onClick={()=>openPlan(p)}>编辑</Button>}</div>)}{!plans.length&&<p className="text-sm text-stone-500">暂无维护计划</p>}</Card>
-      <Card className="space-y-2 p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">维护任务</h2>{writable&&<Button disabled={!canEdit} onClick={()=>setDraft(draftFor('task',taskFields,undefined,{subject:{kind:'record',modelKey:'managed_thing',recordId:thing.id},assigneePersonIds:[]}))}>新增任务</Button>}</div><p className="text-sm text-stone-500">Task.subject 已支持写入关联；当前契约不支持从物品按 subject 查询任务。</p><Link to="/tasks" className="text-sm text-emerald-700">查看家庭待办</Link></Card>
-      <Card className="p-5 text-sm text-stone-500">普通照片和附件：ManagedThing V2 已开启 Content，上传和展示尚未接入。</Card>
+      <Card className="space-y-2 p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">维护任务</h2>{writable&&<Button disabled={!canEdit} onClick={()=>setDraft(draftFor('task',taskFields,undefined,{subject:{kind:'record',modelKey:'managed_thing',recordId:thing.id},assigneePersonIds:[]}))}>新增任务</Button>}</div>{taskError?<p role="alert" className="text-sm text-amber-800">{taskError} <Button onClick={refresh}>刷新</Button></p>:tasks.map(t=><div key={t.id} className="flex items-center gap-2 border-t border-stone-100 pt-3"><div className="min-w-0 flex-1"><p className={t.status==='completed'?'line-through text-stone-500':''}>{t.name}</p><p className="text-xs text-stone-500">{value(t,'dueDate')||'无截止日期'} · {t.status==='pending'?'待完成':t.status==='completed'?'已完成':'已取消'}{t.recurrenceOccurrenceId?' · 周期生成':''}</p></div>{writable&&t.status!=='cancelled'&&<Button disabled={!canEdit||taskBusy||!!draft} onClick={()=>void actOnTask(t,t.status==='completed'?'reopen':'complete')}>{t.status==='completed'?'重新打开':'完成'}</Button>}</div>)}{!taskError&&!tasks.length&&<p className="text-sm text-stone-500">暂无关联任务</p>}<Link to="/tasks" className="text-sm text-emerald-700">查看家庭待办</Link></Card>
+      {space&&<RecordContent key={space+':'+thing.id} spaceId={space} modelKey="managed_thing" recordId={thing.id} writable={writable&&!busy} />}
     </>}
     {draft&&<Card className="space-y-4 p-5"><form className="space-y-4" onSubmit={save}><h2 className="font-semibold">{draft.row?'编辑':'新增'}{draft.model==='managed_thing'?'物品':draft.model==='thing_type'?'类型':draft.model==='maintenance_plan'?'维护计划':draft.model==='task'?'维护任务':profiles[draft.model].label}</h2>
       <Fields fields={fieldsFor(draft.model)} draft={draft} set={update}/>
