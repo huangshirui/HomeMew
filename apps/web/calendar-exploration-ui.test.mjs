@@ -11,7 +11,8 @@ test('calendar searches all family events through canonical search with paginati
   assert.match(source, /field: 'status', op: 'eq' as const, value: 'active'/u);
   assert.match(source, /nextSearchCursor/u);
   assert.match(source, /queryEvents\(nextSearchCursor\)/u);
-  assert.match(source, /加载更多结果/u);
+  assert.match(source, /<CursorListFooter[^\n]*onMore=\{\(\)=>void loadMoreSearch\(\)\}/u);
+  assert.match(source, /page: \{ limit: searchActive \? 20 : 200/u);
   assert.match(source, /setAppliedSearch\(searchInput\.trim\(\)\)/u);
   assert.match(source, /清除/u);
 });
