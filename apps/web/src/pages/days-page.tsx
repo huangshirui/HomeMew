@@ -1,6 +1,11 @@
+import { useCursorList } from '../lib/use-cursor-list';
+import { CursorListFooter } from '../components/ui/cursor-list-footer';
+import { ListState } from '../components/ui/list-state';
+import { isAuthorityError } from '../lib/list-authority';
+import { SegmentedControl } from '../components/ui/view-switch';
 import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Archive, CalendarClock, Clock3, Plus, RotateCcw, Sparkles, Trash2, Users, X } from 'lucide-react';
 import { RecordTitleField } from '../components/record-title-field';
 import { useHousehold } from '../components/household-provider';
@@ -177,8 +182,6 @@ function stateLabel(record: DayRecord) {
 export function DaysPage() {
   const { currentFamily, members, loading: householdLoading } = useHousehold();
   const [status, setStatus] = useState<DayStatus>('active');
-  const [records, setRecords] = useState<DayRecord[]>([]);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [editing, setEditing] = useState<DayRecord | null>(null);
@@ -189,37 +192,12 @@ export function DaysPage() {
   const canWrite = currentFamily ? currentFamily.role !== 'viewer' : false;
   const today = currentFamily ? dateInZone(currentFamily.timezone) : '';
 
-  const loadRecords = useCallback(async () => {
-    if (!currentFamily) {
-      setRecords([]);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const items: DayRecord[] = [];
-      let cursor: string | null = null;
-      do {
-        const params = new URLSearchParams({ status, sort: status === 'active' ? 'attention:desc' : 'effectiveDate:desc', limit: '200' });
-        if (cursor) params.set('cursor', cursor);
-        const page = await apiRequest<DayList>(`/api/lifespace/core/v1/spaces/${encodeURIComponent(currentFamily.id)}/models/day_record/records?${params}`);
-        items.push(...page.items);
-        cursor = page.nextCursor;
-      } while (cursor);
-      setRecords(items);
-    } catch (cause) {
-      setRecords([]);
-      setError(messageOf(cause, '无法加载日子'));
-    } finally {
-      setLoading(false);
-    }
-  }, [currentFamily, status]);
-
-  useEffect(() => {
-    void refreshToken;
-    void loadRecords();
-  }, [loadRecords, refreshToken]);
-
+  const list=useCursorList<DayRecord,string>({queryKey:JSON.stringify([currentFamily?.id,status,today]),revision:refreshToken,enabled:!!currentFamily,authorityError:isAuthorityError,errorMessage:e=>messageOf(e,'无法加载日子'),load:cursor=>{
+    const params=new URLSearchParams({status,sort:status==='active'?'attention:desc':'effectiveDate:desc',limit:'20'});
+    if(cursor)params.set('cursor',cursor);
+    return apiRequest<DayList>(`/api/lifespace/core/v1/spaces/${encodeURIComponent(currentFamily!.id)}/models/day_record/records?${params}`);
+  }});
+  const records=list.items,loading=!list.loaded||list.loading;
   useEffect(() => {
     setEditing(null);
     setDraft(null);
@@ -351,18 +329,16 @@ export function DaysPage() {
       {!currentFamily ? <Card className="grid min-h-72 place-items-center p-8 text-sm text-stone-500">请先创建或加入一个家庭。</Card> : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-2xl bg-stone-100 p-1">
-              <button type="button" className={`rounded-xl px-4 py-2 text-sm font-medium ${status === 'active' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500'}`} onClick={() => setStatus('active')}>进行中</button>
-              <button type="button" className={`rounded-xl px-4 py-2 text-sm font-medium ${status === 'archived' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500'}`} onClick={() => setStatus('archived')}>已归档</button>
-            </div>
+            <SegmentedControl label="日子状态" value={status} options={[{value:'active',label:'进行中'},{value:'archived',label:'已归档'}]} onChange={setStatus}/>
             <div className="ml-auto flex items-center gap-2 text-xs text-stone-500">
-              {status === 'active' && attentionCount ? <span className="rounded-full bg-amber-50 px-3 py-1.5 font-medium text-amber-700 ring-1 ring-amber-100">{attentionCount} 项需要关注</span> : null}
-              <RefreshButton loading={loading} onRefresh={()=>setRefreshToken(v=>v+1)}/>
+              {status === 'active' && attentionCount ? <span className="rounded-full bg-amber-50 px-3 py-1.5 font-medium text-amber-700 ring-1 ring-amber-100">{list.cursor?'至少 ':''}{attentionCount} 项需要关注</span> : null}
+              <RefreshButton loading={loading} disabled={list.more||saving||!!draft} onRefresh={()=>setRefreshToken(v=>v+1)}/>
             </div>
           </div>
 
           {error ? <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-100">{error}</div> : null}
-          {!loading && !records.length ? (
+          <ListState loading={!list.loaded} error={list.error} retry={()=>setRefreshToken(v=>v+1)}/>
+          {!loading && !list.error && !records.length ? (
             <EmptyState
               icon={<CalendarClock className="size-5" />}
               title={status === 'active' ? '还没有日子记录' : '没有已归档记录'}
@@ -383,7 +359,7 @@ export function DaysPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="truncate font-semibold text-stone-900">{record.presentation?.icon?.type === 'image'
-                            ? <img alt="" src={iconImagePath(record.spaceId, record.id, record.presentation!.icon!.fileId)} className="mr-2 inline size-6 rounded-md object-contain" />
+                            ? <img alt="" loading="lazy" decoding="async" src={iconImagePath(record.spaceId, record.id, record.presentation!.icon!.fileId)} className="mr-2 inline size-6 rounded-md object-contain" />
                             : recordIconEmoji(record.presentation?.icon) ? `${recordIconEmoji(record.presentation?.icon)} ` : ''}{record.name}</p>
                         <p className="mt-1 text-xs text-stone-400">{KIND_COPY[record.kind].label} · {record.anchorDate}</p>
                       </div>
@@ -408,6 +384,7 @@ export function DaysPage() {
               );
             })}
           </div>
+          <CursorListFooter loaded={list.loaded&&!list.error&&(records.length>0||list.cursor!==null)} hasMore={list.cursor!==null} loading={list.more} error={list.moreError} enabled={!list.loading&&!saving&&!draft} onMore={()=>void list.loadMore()}/>
         </>
       )}
 
