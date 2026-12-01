@@ -1,3 +1,4 @@
+import { controlClass } from '../components/ui/form-control';
 import { RecordActionMenu } from '../components/ui/record-action-menu';
 import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
@@ -21,7 +22,7 @@ import { checkMetricName, verifyDocumentEvent, deleteHealthRecord, eventPayload,
 const tabs = ['概览', '健康指标', '健康事件', '健康档案'] as const;
 type Tab = typeof tabs[number];
 const tabLabels: Record<Tab,string> = { 概览: '概览', 健康指标: '指标', 健康事件: '事件', 健康档案: '档案' };
-const control = 'min-h-10 w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm';
+const control = controlClass;
 const button = 'min-h-10 rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm font-medium hover:bg-stone-50 disabled:opacity-50';
 const primary = 'min-h-10 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
 const panel = 'rounded-2xl bg-white p-4 sm:p-5 ring-1 ring-stone-200/80';
