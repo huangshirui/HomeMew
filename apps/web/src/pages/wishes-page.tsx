@@ -1,3 +1,4 @@
+import { FormDrawer } from '../components/ui/form-drawer';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Gift, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, UserRound, X } from 'lucide-react';
 import { RecordTitleField } from '../components/record-title-field';
@@ -5,7 +6,6 @@ import { useHousehold } from '../components/household-provider';
 import { RecordIconMark, emptyIconDraft, iconDraftFor, presentationToSave, type RecordIcon, type RecordIconDraft } from '../components/record-icon';
 import { Button } from '../components/ui/button';
 import { PageHeader } from '../components/ui/page-header';
-import { ModalScrollLock, showScrollbarWhileScrolling } from '../components/ui/modal-behavior';
 import { Card } from '../components/ui/card';
 import { EmptyState } from '../components/ui/empty-state';
 import { apiRequest } from '../lib/api-client';
@@ -309,14 +309,11 @@ function WishEditor({ draft, spaceId, editing, currentPersonId, canWrite, saving
   const set = <K extends keyof WishDraft>(key: K, value: WishDraft[K]) => onChange({ ...draft, [key]: value });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/30 backdrop-blur-[2px] sm:items-center sm:p-6" role="dialog" aria-modal="true">
-      <ModalScrollLock />
-      <form onScroll={showScrollbarWhileScrolling} onSubmit={onSave} className="max-h-[90dvh] w-full max-w-xl overflow-y-auto overscroll-contain scrollbar-overlay rounded-t-3xl bg-stone-50 p-5 shadow-2xl sm:rounded-3xl sm:p-6">
-        <div className="flex items-start justify-between gap-4">
-          <div><p className="text-lg font-semibold text-stone-950">{editing ? (editable ? '编辑愿望' : '愿望详情') : '写下愿望'}</p>{editing ? <p className="mt-1 text-xs text-stone-500">{editing.status === 'fulfilled' ? '愿望成真' : '等待实现'}</p> : null}</div>
-          <Button variant="ghost" size="icon" aria-label="关闭" onClick={onClose}><X className="size-4" /></Button>
-        </div>
-        <div className="mt-5 grid gap-4">
+    <FormDrawer title={editing ? (editable ? '编辑愿望' : '愿望详情') : '写下愿望'} subtitle={editing?(editing.status==='fulfilled'?'愿望成真':'等待实现'):undefined} busy={saving} onClose={onClose} onSubmit={onSave} footer={<div className="flex items-center justify-between gap-3">
+          <div>{onDelete && canWrite && isOwner ? <Button variant="ghost" disabled={saving} onClick={onDelete}><Trash2 className="size-4" /> 删除</Button> : null}</div>
+          <div className="flex gap-2"><Button variant="secondary" disabled={saving} onClick={onClose}>{editable ? '取消' : '关闭'}</Button>{editable ? <Button type="submit" variant="primary" disabled={saving}>{saving ? '保存中…' : '保存'}</Button> : null}</div>
+        </div>}>
+        <div className="grid gap-4">
           <RecordTitleField label="愿望" icon={draft.icon} onIconChange={icon => set('icon', icon)} disabled={!editable || saving} original={editing?.presentation?.icon} spaceId={spaceId} modelKey="wish" recordId={editing?.id}>
             <input className={inputClass} maxLength={100} disabled={!editable} value={draft.title} onChange={(event) => set('title', event.target.value)} autoFocus={!editing} />
           </RecordTitleField>
@@ -324,11 +321,6 @@ function WishEditor({ draft, spaceId, editing, currentPersonId, canWrite, saving
           <label className="grid gap-1.5 text-sm font-medium text-stone-700">说明<textarea className={textareaClass} maxLength={5000} disabled={!editable} value={draft.description} onChange={(event) => set('description', event.target.value)} /></label>
           {editing && !isOwner ? <p className="rounded-2xl bg-stone-100 px-4 py-3 text-xs leading-5 text-stone-500">只有愿望主人可以编辑内容；愿望是否实现由拥有写权限的家庭成员共同维护。</p> : null}
         </div>
-        <div className="mt-6 flex items-center justify-between gap-3 border-t border-stone-200 pt-4">
-          <div>{onDelete && canWrite && isOwner ? <Button variant="ghost" disabled={saving} onClick={onDelete}><Trash2 className="size-4" /> 删除</Button> : null}</div>
-          <div className="flex gap-2"><Button variant="secondary" disabled={saving} onClick={onClose}>{editable ? '取消' : '关闭'}</Button>{editable ? <Button type="submit" variant="primary" disabled={saving}>{saving ? '保存中…' : '保存'}</Button> : null}</div>
-        </div>
-      </form>
-    </div>
+    </FormDrawer>
   );
 }
