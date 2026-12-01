@@ -1,10 +1,10 @@
+import { FormDrawer } from '../components/ui/form-drawer';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Archive, CalendarClock, Clock3, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, Users, X } from 'lucide-react';
 import { RecordTitleField } from '../components/record-title-field';
 import { useHousehold } from '../components/household-provider';
 import { Button } from '../components/ui/button';
 import { PageHeader } from '../components/ui/page-header';
-import { ModalScrollLock, showScrollbarWhileScrolling } from '../components/ui/modal-behavior';
 import { Card } from '../components/ui/card';
 import { EmptyState } from '../components/ui/empty-state';
 import { apiRequest } from '../lib/api-client';
@@ -424,29 +424,15 @@ function OccurrenceEditor({ value, saving, onChange, onClose, onSave }: {
   onSave: (event: FormEvent) => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/30 backdrop-blur-[2px] sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={`记录 ${value.record.name} 的发生日期`}>
-      <ModalScrollLock />
-      <form onSubmit={onSave} className="w-full max-w-md rounded-t-3xl bg-stone-50 p-5 shadow-2xl sm:rounded-3xl sm:p-6">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-amber-100 text-amber-700"><Clock3 className="size-5" /></span>
-            <div>
-              <p className="text-lg font-semibold text-stone-950">记录一次</p>
-              <p className="mt-1 text-sm text-stone-500">{recordIconEmoji(value.record.presentation?.icon) ? `${recordIconEmoji(value.record.presentation?.icon)} ` : ''}{value.record.name}</p>
-            </div>
-          </div>
-          <Button variant="ghost" size="icon" aria-label="关闭" disabled={saving} onClick={onClose}><X className="size-4" /></Button>
-        </div>
-        <div className="mt-5 grid gap-4">
+    <FormDrawer title={'记录一次'} subtitle={value.record.name} busy={saving} onClose={onClose} onSubmit={onSave} footer={<div className="flex justify-end gap-2">
+          <Button variant="secondary" disabled={saving} onClick={onClose}>取消</Button>
+          <Button type="submit" variant="primary" disabled={saving || !value.occurredOn}>{saving ? '记录中…' : '确认记录'}</Button>
+        </div>}>
+        <div className="grid gap-4">
           <label className="grid gap-1.5 text-sm font-medium text-stone-700">发生日期<input type="date" required className={inputClass} disabled={saving} value={value.occurredOn} onChange={(event) => onChange({ ...value, occurredOn: event.target.value })} /></label>
           <label className="grid gap-1.5 text-sm font-medium text-stone-700">备注（可选）<textarea className={textareaClass} maxLength={5000} disabled={saving} value={value.note} onChange={(event) => onChange({ ...value, note: event.target.value })} placeholder="例如：已更换滤芯、完成保养……" /></label>
         </div>
-        <div className="mt-6 flex justify-end gap-2 border-t border-stone-200 pt-4">
-          <Button variant="secondary" disabled={saving} onClick={onClose}>取消</Button>
-          <Button type="submit" variant="primary" disabled={saving || !value.occurredOn}>{saving ? '记录中…' : '确认记录'}</Button>
-        </div>
-      </form>
-    </div>
+    </FormDrawer>
   );
 }
 
@@ -467,14 +453,11 @@ function DayEditor({ draft, spaceId, editing, members, canWrite, saving, onChang
   const anchorReadOnly = Boolean(editing && editing.kind !== 'countdown');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/30 backdrop-blur-[2px] sm:items-center sm:p-6" role="dialog" aria-modal="true">
-      <ModalScrollLock />
-      <form onScroll={showScrollbarWhileScrolling} onSubmit={onSave} className="max-h-[90dvh] w-full max-w-xl overflow-y-auto overscroll-contain scrollbar-overlay rounded-t-3xl bg-stone-50 p-5 shadow-2xl sm:rounded-3xl sm:p-6">
-        <div className="flex items-start justify-between gap-4">
-          <div><p className="text-lg font-semibold text-stone-950">{editing ? (readOnly ? '日子详情' : '编辑日子') : '新建日子'}</p></div>
-          <Button variant="ghost" size="icon" aria-label="关闭" onClick={onClose}><X className="size-4" /></Button>
-        </div>
-        <div className="mt-5 grid gap-4">
+    <FormDrawer title={editing ? (readOnly ? '日子详情' : '编辑日子') : '新建日子'} busy={saving} onClose={onClose} onSubmit={onSave} footer={<div className="flex items-center justify-between gap-3">
+          <div>{onDelete && canWrite ? <Button variant="ghost" disabled={saving} onClick={onDelete}><Trash2 className="size-4" /> 删除</Button> : null}</div>
+          <div className="flex gap-2"><Button variant="secondary" disabled={saving} onClick={onClose}>{readOnly ? '关闭' : '取消'}</Button>{!readOnly ? <Button type="submit" variant="primary" disabled={saving}>{saving ? '保存中…' : '保存'}</Button> : null}</div>
+        </div>}>
+        <div className="grid gap-4">
           <RecordTitleField label="名称" icon={draft.icon} onIconChange={icon => set('icon', icon)} disabled={readOnly || saving} original={editing?.presentation?.icon} spaceId={spaceId} modelKey="day_record" recordId={editing?.id}>
             <input className={inputClass} maxLength={100} disabled={readOnly} value={draft.name}
                 onChange={(event) => set('name', event.target.value)} />
@@ -488,11 +471,6 @@ function DayEditor({ draft, spaceId, editing, members, canWrite, saving, onChang
           <label className="grid gap-1.5 text-sm font-medium text-stone-700">关联成员<select className={inputClass} disabled={readOnly} value={draft.subjectPersonId} onChange={(event) => set('subjectPersonId', event.target.value)}><option value="">不关联成员</option>{members.map((member) => <option key={member.personId} value={member.personId}>{member.displayName || member.userId}</option>)}</select></label>
           <label className="grid gap-1.5 text-sm font-medium text-stone-700">说明<textarea className={textareaClass} maxLength={5000} disabled={readOnly} value={draft.description} onChange={(event) => set('description', event.target.value)} /></label>
         </div>
-        <div className="mt-6 flex items-center justify-between gap-3 border-t border-stone-200 pt-4">
-          <div>{onDelete && canWrite ? <Button variant="ghost" disabled={saving} onClick={onDelete}><Trash2 className="size-4" /> 删除</Button> : null}</div>
-          <div className="flex gap-2"><Button variant="secondary" disabled={saving} onClick={onClose}>{readOnly ? '关闭' : '取消'}</Button>{!readOnly ? <Button type="submit" variant="primary" disabled={saving}>{saving ? '保存中…' : '保存'}</Button> : null}</div>
-        </div>
-      </form>
-    </div>
+    </FormDrawer>
   );
 }
