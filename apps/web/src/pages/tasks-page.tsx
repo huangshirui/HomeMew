@@ -1,3 +1,4 @@
+import { FilterPanel } from '../components/ui/filter-panel';
 import { useCursorList } from '../lib/use-cursor-list';
 import { CursorListFooter } from '../components/ui/cursor-list-footer';
 import { ListState } from '../components/ui/list-state';
@@ -282,7 +283,7 @@ export function TasksPage() {
               <SegmentedControl label="待办状态" value={tab} options={[{value:'pending',label:'未完成'},{value:'completed',label:'已完成'}]} onChange={value=>{setTab(value);if(value==='completed'&&dueFilter==='overdue')setDueFilter('all');}}/>
               <RefreshButton loading={loading} disabled={list.more||saving||!!draft} onRefresh={()=>setRefreshToken(v=>v+1)}/>
             </div>
-            {filterOpen ? <div id="task-search-filters" className="space-y-3 rounded-3xl bg-white p-3 shadow-sm ring-1 ring-stone-200/80 sm:p-4">
+            {filterOpen ? <FilterPanel id="task-search-filters">
             <form onSubmit={submitSearch} className="flex min-w-0 items-center gap-2" role="search">
               <label className="relative min-w-0 flex-1">
                 <span className="sr-only">搜索家庭待办</span>
@@ -336,7 +337,7 @@ export function TasksPage() {
                 </button>
               ) : null}
             </div>
-            </div> : null}
+            </FilterPanel> : null}
           </div>
 
           {error ? <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-red-100">{error}</div> : null}
