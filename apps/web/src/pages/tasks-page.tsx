@@ -1,3 +1,4 @@
+import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { SegmentedControl } from '../components/ui/view-switch';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -317,7 +318,7 @@ export function TasksPage() {
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <SegmentedControl label="待办状态" value={tab} options={[{value:'pending',label:'未完成'},{value:'completed',label:'已完成'}]} onChange={value=>{setTab(value);if(value==='completed'&&dueFilter==='overdue')setDueFilter('all');}}/>
-              <Button variant="ghost" size="icon" aria-label="刷新" disabled={loading} onClick={() => setRefreshToken((value) => value + 1)}><RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} /></Button>
+              <RefreshButton loading={loading} onRefresh={()=>setRefreshToken(v=>v+1)}/>
             </div>
             {filterOpen ? <div id="task-search-filters" className="space-y-3 rounded-3xl bg-white p-3 shadow-sm ring-1 ring-stone-200/80 sm:p-4">
             <form onSubmit={submitSearch} className="flex min-w-0 items-center gap-2" role="search">

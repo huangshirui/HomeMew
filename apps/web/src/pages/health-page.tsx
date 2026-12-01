@@ -1,8 +1,9 @@
+import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { FileUploadField } from '../components/ui/file-upload-field';
 import { Tabs } from '../components/ui/view-switch';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Activity, ChevronRight, FileText, HeartPulse, Ruler, Scale, Plus, Settings2, RefreshCw, CalendarDays, Stethoscope, Upload, X, Ellipsis } from 'lucide-react';
+import { Activity, ChevronRight, FileText, HeartPulse, Ruler, Scale, Plus, Settings2, CalendarDays, Stethoscope, Upload, X, Ellipsis } from 'lucide-react';
 import { PageHeader } from '../components/ui/page-header';
 import { DocumentPreview } from '../components/ui/document-preview';
 import { MemberAvatar } from '../components/app-shell';
@@ -367,10 +368,10 @@ function HealthWorkspace() {
   const read=(model:HealthModel)=>modelAccess(models,model,'read'),write=(model:HealthModel)=>currentFamily?.role!=='viewer'&&modelAccess(models,model,'write');
   const eventSchema=models.find(m=>m.key==='health_event'),documentSchema=models.find(m=>m.key==='health_document');
   const effectiveModels=currentFamily?.role==='viewer'?models.map(m=>({...m,access:m.access.filter(a=>a!=='write'&&a!=='manage')})):models;
-  return <div className="space-y-4"><PageHeader title="健康"><button className={iconButton} onClick={()=>setRevision(v=>v+1)} aria-label="刷新健康数据"><RefreshCw className="size-4"/>刷新</button></PageHeader>
+  return <div className="space-y-4"><PageHeader title="健康"/>
     {!currentFamily||!selected?.personId?<Empty>{loading?'正在加载家庭成员…':'请选择有有效成员身份的家庭。'}</Empty>:<>
       <section aria-label="选择家庭成员" className="flex flex-wrap gap-2 sm:gap-3">{choices.map(m=><button key={m.id} aria-pressed={selected.personId===m.personId} className={'flex min-w-16 max-w-28 flex-col items-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:text-sm '+(selected.personId===m.personId?'bg-emerald-50 font-semibold text-emerald-900':'text-stone-600 hover:bg-stone-100')} onClick={()=>setPersonId(m.personId??'')}><MemberAvatar member={m} className={'size-11 text-base '+(selected.personId===m.personId?'bg-emerald-100 ring-2 ring-emerald-600 ring-offset-2 ring-offset-emerald-50':'bg-stone-200 text-stone-600')}/><span className="max-w-full truncate">{m.userId===user?.id?'我':m.displayName||'家庭成员'}</span></button>)}</section>
-      <Tabs label="健康模块" value={tab} options={tabs.map(t=>({value:t,label:tabLabels[t]}))} onChange={setTab}/>
+      <div className="flex items-center gap-3"><div className="min-w-0 flex-1"><Tabs label="健康模块" value={tab} options={tabs.map(t=>({value:t,label:tabLabels[t]}))} onChange={setTab}/></div><RefreshButton label="刷新健康数据" loading={accessLoading||metrics.loading} onRefresh={()=>setRevision(v=>v+1)}/></div>
       {accessLoading?<Empty>正在读取健康权限…</Empty>:accessError?<Empty>{accessError} <button className={button} onClick={()=>setRevision(v=>v+1)}>重试</button></Empty>:<div key={currentFamily.id+':'+selected.personId+':'+tab+':'+revision}>
         {tab==='概览'?<Overview spaceId={spaceId} personId={selected.personId} timezone={currentFamily.timezone} metrics={metrics} models={effectiveModels} go={setTab} selectMetric={setSelectedMetric}/>
         :tab==='健康指标'?(read('health_metric')&&read('health_observation')?<Metrics spaceId={spaceId} personId={selected.personId} timezone={currentFamily.timezone} metrics={metrics} selected={selectedMetric} setSelected={setSelectedMetric} canMeasure={write('health_observation')} canManage={write('health_metric')}/>:<Empty>当前没有健康指标访问权限。</Empty>)

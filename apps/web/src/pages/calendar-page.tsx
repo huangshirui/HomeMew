@@ -1,7 +1,8 @@
+import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { SegmentedControl } from '../components/ui/view-switch';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Clock3, Gift, MapPin, Plus, RefreshCw, Search, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Clock3, Gift, MapPin, Plus, Search, SlidersHorizontal, Trash2, Users, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { RecordTitleField } from '../components/record-title-field';
 import { useHousehold } from '../components/household-provider';
@@ -682,7 +683,7 @@ export function CalendarPage() {
               <h2 className="text-base font-semibold text-stone-900">搜索结果 · {appliedSearch}</h2>
               <p className="mt-1 text-xs text-stone-500">全家庭范围 · 已显示 {events.length} 项{nextSearchCursor ? '，还有更多结果' : ''}</p>
             </div>
-            <Button variant="ghost" onClick={clearSearch}>返回日历</Button>
+            <div className="flex shrink-0 items-center gap-1"><Button variant="ghost" onClick={clearSearch}>返回日历</Button><RefreshButton loading={loading} disabled={moreLoading} onRefresh={()=>setRefreshToken(v=>v+1)}/></div>
           </div>
           {loading ? <Card className="p-8 text-center text-sm text-stone-500">正在搜索日程…</Card> : events.length ? (
             <Card className="divide-y divide-stone-100 overflow-hidden">
@@ -734,7 +735,7 @@ export function CalendarPage() {
               <Button variant="secondary" size="icon" className="size-9 sm:size-10" aria-label={view === 'month' ? '上个月' : '上一周'} onClick={() => navigatePeriod(-1)}><ChevronLeft className="size-4" /></Button>
               <Button variant="secondary" className="h-9 px-2 text-xs sm:h-10 sm:px-4 sm:text-sm" onClick={jumpToday}>今天</Button>
               <Button variant="secondary" size="icon" className="size-9 sm:size-10" aria-label={view === 'month' ? '下个月' : '下一周'} onClick={() => navigatePeriod(1)}><ChevronRight className="size-4" /></Button>
-              <Button variant="ghost" size="icon" className="hidden sm:inline-flex" aria-label="刷新" disabled={loading} onClick={() => setRefreshToken((value) => value + 1)}><RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} /></Button>
+              <RefreshButton loading={loading} disabled={moreLoading} onRefresh={()=>setRefreshToken(v=>v+1)}/>
             </div>
           </div>
 

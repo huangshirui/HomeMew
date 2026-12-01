@@ -1,3 +1,4 @@
+import { RefreshButton } from '../components/ui/refresh-button';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, CalendarDays, Check, CheckSquare2, Clock3, RefreshCw, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -98,18 +99,11 @@ export function HomePage() {
 
   return <div className="space-y-6">
     <div className="lg:hidden">
-      <PageHeader title="首页" mobileActions={<Button variant="ghost" size="icon" className="size-10"
-        aria-label="刷新首页" title="刷新首页" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>
-        <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
-      </Button>} />
+      <PageHeader title="首页" mobileActions={null} />
     </div>
     <section className="flex min-w-0 items-start justify-between gap-2">
       <div className="min-w-0"><p className="mb-1 text-xs font-medium text-stone-400">{dateLabel}</p><h2 className="truncate text-xl font-semibold tracking-tight text-stone-950 sm:text-3xl">{greeting}{user?.displayName ? `，${user.displayName}` : ''}。</h2></div>
-      <div className="hidden lg:block">
-        <Button variant="ghost" size="icon" aria-label="刷新" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>
-          <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
-        </Button>
-      </div>
+      <RefreshButton label="刷新首页" loading={loading} onRefresh={()=>setRefresh(v=>v+1)}/>
     </section>
     {error ? <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div> : null}
 

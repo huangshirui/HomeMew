@@ -1,3 +1,4 @@
+import { RefreshButton } from './ui/refresh-button';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ChevronDown, ChevronUp, FileText, Link as LinkIcon, Download, Pencil, Plus } from 'lucide-react';
 import { useToast } from './ui/toast';
@@ -89,7 +90,7 @@ function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=fal
     const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=entry.value.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(e){if(g===generation.current)setError(fail(e));}finally{if(g===generation.current)setBusy(false);}}
   function edit(entry:Entry){setError('');setDraft({entry,type:entry.type,title:entry.title??'',text:typeof entry.value==='string'?entry.value:'url' in entry.value?entry.value.url:'',file:null});}
-  return <Card className="space-y-3 p-5"><div className="flex items-center justify-between gap-2"><button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left font-semibold" aria-expanded={expanded} onClick={()=>{setExpanded(v=>!v);setStarted(true);}}><FileText className="size-4 text-stone-500"/>{title}{expanded?<ChevronUp className="ml-auto size-4"/>:<ChevronDown className="ml-auto size-4"/>}</button>{expanded&&<Button variant="ghost" disabled={busy||loading||!!draft} onClick={refresh} aria-label="刷新补充内容">刷新</Button>}{expanded&&writable&&<Button variant="ghost" disabled={busy||!!draft} onClick={()=>setEditing(v=>!v)}>{editing?'完成':<><Pencil className="size-4"/>编辑</>}</Button>}</div>
+  return <Card className="space-y-3 p-5"><div className="flex items-center justify-between gap-2"><button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left font-semibold" aria-expanded={expanded} onClick={()=>{setExpanded(v=>!v);setStarted(true);}}><FileText className="size-4 text-stone-500"/>{title}{expanded?<ChevronUp className="ml-auto size-4"/>:<ChevronDown className="ml-auto size-4"/>}</button>{expanded&&<RefreshButton label="刷新补充内容" loading={loading} disabled={busy||!!draft} onRefresh={refresh}/>}{expanded&&writable&&<Button variant="ghost" disabled={busy||!!draft} onClick={()=>setEditing(v=>!v)}>{editing?'完成':<><Pencil className="size-4"/>编辑</>}</Button>}</div>
     {expanded&&<><div className="space-y-5 text-sm leading-7">{entries.map(entry=><article key={entry.id} className="min-w-0 space-y-2">
       {entry.title&&<h3 className="break-words font-semibold">{entry.title}</h3>}
       {entry.type==='text'&&typeof entry.value==='string'&&<p className="whitespace-pre-wrap break-words">{entry.value}</p>}

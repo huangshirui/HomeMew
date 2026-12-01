@@ -1,6 +1,7 @@
+import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Archive, CalendarClock, Clock3, Plus, RefreshCw, RotateCcw, Sparkles, Trash2, Users, X } from 'lucide-react';
+import { Archive, CalendarClock, Clock3, Plus, RotateCcw, Sparkles, Trash2, Users, X } from 'lucide-react';
 import { RecordTitleField } from '../components/record-title-field';
 import { useHousehold } from '../components/household-provider';
 import { Button } from '../components/ui/button';
@@ -349,14 +350,14 @@ export function DaysPage() {
 
       {!currentFamily ? <Card className="grid min-h-72 place-items-center p-8 text-sm text-stone-500">请先创建或加入一个家庭。</Card> : (
         <>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex rounded-2xl bg-stone-100 p-1">
               <button type="button" className={`rounded-xl px-4 py-2 text-sm font-medium ${status === 'active' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500'}`} onClick={() => setStatus('active')}>进行中</button>
               <button type="button" className={`rounded-xl px-4 py-2 text-sm font-medium ${status === 'archived' ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500'}`} onClick={() => setStatus('archived')}>已归档</button>
             </div>
-            <div className="flex items-center gap-3 text-xs text-stone-500">
+            <div className="ml-auto flex items-center gap-2 text-xs text-stone-500">
               {status === 'active' && attentionCount ? <span className="rounded-full bg-amber-50 px-3 py-1.5 font-medium text-amber-700 ring-1 ring-amber-100">{attentionCount} 项需要关注</span> : null}
-              <Button variant="ghost" size="icon" aria-label="刷新" disabled={loading} onClick={() => setRefreshToken((value) => value + 1)}><RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} /></Button>
+              <RefreshButton loading={loading} onRefresh={()=>setRefreshToken(v=>v+1)}/>
             </div>
           </div>
 
