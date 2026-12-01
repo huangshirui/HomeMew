@@ -14,12 +14,12 @@ test('task filtering composes status, person reference, due-date and keyword in 
   assert.match(source, /field: 'dueDate',\s*op: 'within',\s*value:/u);
   assert.match(source, /kind: 'local_date_window'/u);
   assert.match(source, /endDateExclusive: addDateDays\(today, 7\)/u);
-  assert.match(source, /timezone: currentFamily\.timezone/u);
+  assert.match(source, /timezone: currentFamily!\.timezone/u);
   assert.match(source, /field: 'dueDate', op: 'isNull'/u);
-  assert.match(source, /search: \{ text: query \}/u);
-  assert.match(source, /filter: \{ and: filters \}/u);
-  assert.match(source, /queryModelRecords<TaskRecord>\(currentFamily\.id, 'task'/u);
-  assert.match(source, /cursor = page.nextCursor/u);
+  assert.match(source, /search:\{text:query\}/u);
+  assert.match(source, /filter:\{and:filters\}/u);
+  assert.match(source, /queryModelRecords<TaskRecord>\(currentFamily!\.id,'task'/u);
+  assert.match(source, /page:\{limit:20,cursor\}/u);
 });
 
 test('task filter toolbar is mobile friendly and follows calendar search and filter language', () => {
@@ -45,9 +45,11 @@ test('overdue only applies to pending tasks and is not shown in completed tab', 
 });
 
 test('switching family and changing filters reject late task responses', () => {
-  assert.match(source, /requestGeneration = useRef\(0\)/u);
-  assert.match(source, /generation !== requestGeneration\.current/u);
-  assert.match(source, /return \(\) => \{ requestGeneration\.current \+= 1; \}/u);
+  const hook=readFileSync(new URL('./src/lib/use-cursor-list.ts',import.meta.url),'utf8');
+  assert.match(source,/useCursorList<TaskRecord,string>/u);
+  assert.match(source,/queryKey:JSON.stringify\(\[currentFamily\?\.id,currentFamily\?\.timezone,query,tab,assigneeFilter,dueFilter,today\]/u);
+  assert.match(hook,/g!==serial.current/u);
+  assert.match(hook,/return\(\)=>\{serial.current\+\+/u);
   assert.match(source, /setAssigneeFilter\(''\)/u);
   assert.match(source, /setDueFilter\('all'\)/u);
   assert.match(source, /query \|\| assigneeFilter \|\| dueFilter !== 'all'/u);
