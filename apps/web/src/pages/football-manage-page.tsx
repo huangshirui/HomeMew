@@ -1,3 +1,5 @@
+import { Tabs } from '../components/ui/view-switch';
+import { useToast } from '../components/ui/toast';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { RecordTitleField } from '../components/record-title-field';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -53,7 +55,7 @@ export function FootballManagePage() {
   const [personDialogOpen, setPersonDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const toast=useToast();
   const familyPersonIds = useMemo(() => new Set(members.map(item => item.personId).filter(Boolean)), [members]);
   const editablePlayers = players.filter(p => !p.linkedUser && !familyPersonIds.has(p.id));
   const teamTerm = teamSearch.trim();
@@ -193,7 +195,7 @@ export function FootballManagePage() {
           ? [...next, ref] : next;
       });
       rememberFootballReference(user?.id ?? '', spaceId, 'person_group', ref);
-      closeTeam(); setSuccess('球队已保存');
+      closeTeam(); toast('球队已保存');
     } catch (cause) { setError(failure(cause)); }
     finally { setBusy(false); }
   };
@@ -212,7 +214,7 @@ export function FootballManagePage() {
       });
       setTeams(prev => prev.filter(x => x.id !== ref.id));
       setTeamSearchResults(prev => prev.filter(x => x.id !== ref.id));
-      setSuccess('球队已删除');
+      toast('球队已删除');
     } catch (cause) { setError(failure(cause)); }
     finally { setBusy(false); }
   };
@@ -233,7 +235,7 @@ export function FootballManagePage() {
           ...(editingPerson ? { version: editingPerson.version } : {}) }),
       });
       setPlayers(prev => [...new Map([...prev.filter(x => x.id !== person.id), person].map(x => [x.id, x])).values()]);
-      setEditingPerson(null); setPersonDraft(''); setPersonDialogOpen(false); setSuccess('球员已保存');
+      setEditingPerson(null); setPersonDraft(''); setPersonDialogOpen(false); toast('球员已保存');
     } catch (cause) { setError(failure(cause)); }
     finally { setBusy(false); }
   };
@@ -254,7 +256,7 @@ export function FootballManagePage() {
       await apiRequest(personPath(spaceId, person.id), {
         method: 'DELETE', body: JSON.stringify({ version: person.version }),
       });
-      setPlayers(prev => prev.filter(x => x.id !== person.id)); setSuccess('球员已删除');
+      setPlayers(prev => prev.filter(x => x.id !== person.id)); toast('球员已删除');
     } catch (cause) { setError(failure(cause)); }
     finally { setBusy(false); }
   };
@@ -271,14 +273,8 @@ export function FootballManagePage() {
       </Button>
       <Button variant="secondary" onClick={() => navigate('/activities')}>赛事管理 → 活动</Button>
     </PageHeader>
-    <div className="flex gap-2">
-      {[{id:'teams' as const,title:'球队'},{id:'players' as const,title:'球员'}].map(entry =>
-        <Button key={entry.id} variant={tab === entry.id ? 'primary' : 'secondary'} onClick={() => setTab(entry.id)}>
-          {entry.title}
-        </Button>)}
-    </div>
+    <Tabs label="球队与球员管理" value={tab} options={[{value:'teams',label:'球队'},{value:'players',label:'球员'}]} onChange={setTab}/>
     {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-    {success && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{success}</p>}
     {!spaceId ? <Card className="p-6">请先选择家庭。</Card> :
       tab === 'teams' ? <Card className="space-y-3 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
