@@ -28,7 +28,7 @@ export function FormDrawer({title,busy=false,onClose,onSubmit,children,footer,su
       if(event.defaultPrevented||!top())return;
       if(event.key==='Escape'){event.preventDefault();if(!latest.current.busy)latest.current.onClose();}
       if(event.key!=='Tab')return;
-      const focusable=Array.from(node.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex="0"]')).filter(el=>el.getClientRects().length&&el.tabIndex>=0);
+      const focusable=Array.from(node.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex="0"]')).filter(el=>el.getClientRects().length&&el.tabIndex>=0&&!el.matches(':disabled'));
       const first=focusable[0],last=focusable.at(-1);
       if(!first||!last){event.preventDefault();node.focus();return;}
       if(event.shiftKey&&(document.activeElement===first||!focusable.includes(document.activeElement as HTMLElement))){event.preventDefault();last.focus();}
@@ -37,9 +37,9 @@ export function FormDrawer({title,busy=false,onClose,onSubmit,children,footer,su
     document.addEventListener('keydown',key);
     return()=>{document.removeEventListener('keydown',key);if(before?.isConnected)before.focus({preventScroll:true});};
   },[]);
-  return createPortal(<div className="fixed inset-0 flex items-end justify-center bg-stone-950/40 sm:items-stretch sm:justify-end" style={{zIndex:layer}}>
+  return createPortal(<div className="fixed inset-0 flex items-end justify-center bg-stone-950/40 lg:items-stretch lg:justify-end" style={{zIndex:layer}}>
     <form ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} onSubmit={onSubmit}
-      className="form-drawer-panel flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl outline-none sm:h-dvh sm:max-h-dvh sm:max-w-[40rem] sm:rounded-none">
+      className="form-drawer-panel flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl outline-none lg:h-dvh lg:max-h-dvh lg:max-w-[40rem] lg:rounded-none">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-100 px-5 py-4 sm:px-6">
         <div className="min-w-0"><h2 id={titleId} className="break-words text-lg font-semibold text-stone-950">{title}</h2>{subtitle&&<div className="mt-1 text-xs text-stone-500">{subtitle}</div>}</div>
         <Button variant="ghost" size="icon" aria-label="关闭" disabled={busy} onClick={onClose}><X className="size-5"/></Button>
