@@ -25,7 +25,7 @@ export function RecordContent({spaceId,modelKey,recordId,writable}:{spaceId:stri
   const root='/api/lifespace/core/v1/spaces/'+encodeURIComponent(spaceId)+'/models/'+encodeURIComponent(modelKey)+'/records/'+encodeURIComponent(recordId)+'/content';
   const [entries,setEntries]=useState<Entry[]>([]),[cursor,setCursor]=useState<string|null>(null),[draft,setDraft]=useState<Draft|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0);
   const generation=useRef(0);
-  useEffect(()=>{let live=true;generation.current++;setEntries([]);setCursor(null);setDraft(null);setLoading(true);setError('');
+  useEffect(()=>{let live=true;generation.current++;setEntries([]);setCursor(null);setDraft(null);setLoading(true);setBusy(false);setError('');
     apiRequest<Page>(root+'?limit=50').then(p=>{if(live){setEntries(p.items);setCursor(p.nextCursor);}}).catch(e=>{if(live)setError(fail(e));}).finally(()=>{if(live)setLoading(false);});
     return()=>{live=false;generation.current++;};
   },[root,revision]);
