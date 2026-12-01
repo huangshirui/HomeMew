@@ -171,7 +171,7 @@ function InventoryScreen(){
     // All logical validation before the first durable mutation. Track acknowledged
     // steps and reuse their identities; never replay an unknown create outcome.
     if(!partial){
-      const presentation=await presentationToSave(space,d.model,d.icon,d.row?.presentation?.icon);ensure();
+      const presentation=await presentationToSave(space,'managed_thing',d.icon,d.row?.presentation?.icon);ensure();
       try{item=await apiRequest<Row>(path(space,'managed_thing',d.row?.id),{method:d.row?'PATCH':'POST',body:JSON.stringify({...data,...presentation,...(d.row?{version:d.row.version}:{})})});}
       catch(e){if(!(e instanceof ApiError)||!e.status||e.status>=500)setUncertain(true);throw e;}
       if(!liveRef.current)return;
