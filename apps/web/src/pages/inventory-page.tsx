@@ -7,6 +7,7 @@ import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { RecordContent } from '../components/record-content';
 import { EncryptedProfileFields } from '../components/encrypted-profile-fields';
+import { RecurrenceEditor, describeRule, validateRule, type Rule } from '../components/recurrence-editor';
 import { apiRequest } from '../lib/api-client';
 import { queryModelRecords, type CanonicalQuery, type CanonicalQueryPage, type CanonicalQueryFilter } from '../lib/canonical-query';
 import { householdErrorMessage } from '../lib/user-facing-error';
@@ -130,6 +131,7 @@ export function InventoryPage(){
         }
       }
       if(draft.model==='maintenance_plan'){
+        validateRule((data.recurrence??null) as Rule|null);
         if(data.recurrence&&!data.firstDueDate)throw new Error('重复计划必须设置首次执行日期');
         if(typeof data.endDate==='string'&&typeof data.firstDueDate==='string'&&data.endDate<data.firstDueDate)throw new Error('结束日期不能早于首次执行日期');
       }
@@ -168,7 +170,7 @@ export function InventoryPage(){
       {profile[0]?profiles[selectedProfile].fields.map(f=><p key={f.key} className="text-sm text-stone-700">{f.label}：{f.type==='boolean'?(profile[0][f.key]===true?'是':profile[0][f.key]===false?'否':'未设置'):value(profile[0],f.key)||'未设置'}</p>):<p className="text-sm text-stone-500">暂无档案</p>}
       {selectedProfile!=='device_profile'&&!profile.length&&<p className="text-xs text-stone-500">请先创建基本档案，再解锁编辑加密字段。</p>}</Card>}
       {space&&profile.length===1&&(selectedProfile==='credential_profile'||selectedProfile==='online_account_profile')&&<EncryptedProfileFields key={space+':'+profile[0].id+':'+profile[0].version} spaceId={space} modelKey={selectedProfile} recordId={profile[0].id} version={profile[0].version} ciphertext={profile[0][selectedProfile==='credential_profile'?'credentialNumber':'password']} documentIds={profile[0].documents} writable={writable&&!busy&&!draft&&!sectionError} onChanged={refresh} />}
-      <Card className="space-y-3 p-5"><div className="flex justify-between"><h2 className="font-semibold">维护计划</h2>{writable&&<Button disabled={!canEdit||!!sectionError} onClick={()=>openPlan()}>新增计划</Button>}</div>{plans.map(p=><div key={p.id} className="flex items-center justify-between gap-2 border-t border-stone-100 pt-3"><div><p>{p.name}</p><p className="text-xs text-stone-500">{statuses[p.status??'']} · {value(p,'firstDueDate')||'未设置日期'} · {p.recurrence?'周期维护':'无重复规则'}</p></div>{writable&&<Button disabled={!canEdit||!!sectionError} onClick={()=>openPlan(p)}>编辑</Button>}</div>)}{!plans.length&&<p className="text-sm text-stone-500">暂无维护计划</p>}</Card>
+      <Card className="space-y-3 p-5"><div className="flex justify-between"><h2 className="font-semibold">维护计划</h2>{writable&&<Button disabled={!canEdit||!!sectionError} onClick={()=>openPlan()}>新增计划</Button>}</div>{plans.map(p=><div key={p.id} className="flex items-center justify-between gap-2 border-t border-stone-100 pt-3"><div><p>{p.name}</p><p className="text-xs text-stone-500">{statuses[p.status??'']} · {value(p,'firstDueDate')||'未设置日期'} · {describeRule((p.recurrence??null) as Rule|null)}</p></div>{writable&&<Button disabled={!canEdit||!!sectionError} onClick={()=>openPlan(p)}>编辑</Button>}</div>)}{!plans.length&&<p className="text-sm text-stone-500">暂无维护计划</p>}</Card>
       <Card className="space-y-2 p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">维护任务</h2>{writable&&<Button disabled={!canEdit} onClick={()=>setDraft(draftFor('task',taskFields,undefined,{subject:{kind:'record',modelKey:'managed_thing',recordId:thing.id},assigneePersonIds:[]}))}>新增任务</Button>}</div>{taskError?<p role="alert" className="text-sm text-amber-800">{taskError} <Button onClick={refresh}>刷新</Button></p>:tasks.map(t=><div key={t.id} className="flex items-center gap-2 border-t border-stone-100 pt-3"><div className="min-w-0 flex-1"><p className={t.status==='completed'?'line-through text-stone-500':''}>{t.name}</p><p className="text-xs text-stone-500">{value(t,'dueDate')||'无截止日期'} · {t.status==='pending'?'待完成':t.status==='completed'?'已完成':'已取消'}{t.recurrenceOccurrenceId?' · 周期生成':''}</p></div>{writable&&t.status!=='cancelled'&&<Button disabled={!canEdit||taskBusy||!!draft} onClick={()=>void actOnTask(t,t.status==='completed'?'reopen':'complete')}>{t.status==='completed'?'重新打开':'完成'}</Button>}</div>)}{!taskError&&!tasks.length&&<p className="text-sm text-stone-500">暂无关联任务</p>}<Link to="/tasks" className="text-sm text-emerald-700">查看家庭待办</Link></Card>
       {space&&<RecordContent key={space+':'+thing.id} spaceId={space} modelKey="managed_thing" recordId={thing.id} writable={writable&&!busy} />}
     </>}
@@ -176,7 +178,7 @@ export function InventoryPage(){
       <Fields fields={fieldsFor(draft.model)} draft={draft} set={update}/>
       {draft.model==='managed_thing'&&<><Select label="类型" value={String(draft.data.typeRef??'')} disabled={!!draft.row} onChange={v=>update('typeRef',v)} options={[{value:'',label:'选择类型'},...types.filter(t=>t.status==='active'||t.id===draft.data.typeRef).map(t=>({value:t.id,label:t.name??'未命名'}))]}/>{renderStatus(['active','inactive','lost','disposed','retired'])}{people('ownerPersonIds')}</>}
       {draft.model==='thing_type'&&<><Select label="专属档案" value={String(draft.data.profileModelKey??'')} disabled={!!draft.row} onChange={v=>update('profileModelKey',v||null)} options={[{value:'',label:'无'},...Object.entries(profiles).map(([value,p])=>({value,label:p.label}))]}/>{renderStatus(['active','inactive'])}</>}
-      {draft.model==='maintenance_plan'&&<>{renderStatus(['active','paused','retired'])}{people('assigneePersonIds')}<p className="text-xs text-stone-500">周期规则由 LifeSpace 执行。此首版仅新增每日或完成后 30 天规则；已有其他规则保持原样。</p><div className="flex flex-wrap gap-2"><Button onClick={()=>update('recurrence',{mode:'calendar',frequency:'daily',interval:1})}>每天</Button><Button onClick={()=>update('recurrence',{mode:'after_completion',interval:{value:30,unit:'day'}})}>完成后 30 天</Button><Button onClick={()=>update('recurrence',null)}>不重复</Button></div><p className="text-sm">{draft.data.recurrence?JSON.stringify(draft.data.recurrence):'无重复规则'}</p></>}
+      {draft.model==='maintenance_plan'&&<>{renderStatus(['active','paused','retired'])}{people('assigneePersonIds')}<RecurrenceEditor value={(draft.data.recurrence??null) as Rule|null} firstDate={String(draft.data.firstDueDate??'')} onChange={v=>update('recurrence',v)} disabled={busy}/></>}
       {draft.model==='task'&&people('assigneePersonIds')}
       <div className="flex justify-end gap-2"><Button disabled={busy} onClick={()=>setDraft(null)}>取消</Button><Button type="submit" variant="primary" disabled={!canEdit}>{busy?'保存中…':'保存'}</Button></div></form></Card>}
   </div>;
