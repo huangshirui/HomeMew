@@ -1,7 +1,8 @@
+import { RecordHeading } from './ui/record-presentation';
 import { Tabs } from './ui/view-switch';
 import { RefreshButton } from './ui/refresh-button';
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { ArrowUpRight, CalendarClock, CalendarDays, CheckSquare, Link2, Pencil, Plus, Search, Trash2, Users, X } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, CalendarDays, CheckSquare, Link2, Plus, Search, Trash2, Users, X } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { useHousehold } from './household-provider';
 import { eventPayload, defaultDraft, EventEditor, type EventDraft } from '../pages/calendar-page';
@@ -550,24 +551,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
       className={mode === 'modal'
         ? 'max-h-[92dvh] w-full max-w-2xl space-y-5 overflow-y-auto overscroll-contain scrollbar-overlay rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-3xl sm:p-6'
         : 'w-full space-y-5 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-stone-200 sm:p-6'}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="break-words text-xl font-semibold text-stone-900">{record.name}</h2>
-            {status ? <span className="rounded-full bg-stone-100 px-2.5 py-1 text-xs text-stone-600" aria-label={`当前状态：${statusText[status]}`}>{statusText[status]}</span> : null}
-          </div>
-          {modelKey === 'activity' ? <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-stone-500">
-            <span className="inline-flex items-center gap-1.5"><CalendarDays className="size-4" />
-              {record.startDate || record.endDate ? `${record.startDate || '开始日期待定'} → ${record.endDate || '结束日期待定'}` : '活动日期待定'}</span>
-            {participants ? <span className="inline-flex items-center gap-1.5"><Users className="size-4" /> {participants}</span> : null}
-          </div> : null}
-        </div>
-        {writable && onEdit && modelKey === 'activity' ? <Button variant="secondary" onClick={onEdit}><Pencil className="size-4" /> 编辑活动</Button> : null}
-        {writable && status && onLifecycleAction ?
-          <RecordLifecycleMenu model={modelKey} status={status} recordName={record.name}
-            disabled={lifecycleBusy} onAction={onLifecycleAction} onEdit={modelKey === 'activity' ? undefined : onEdit} /> : null}
-        {mode === 'modal' ? <Button variant="ghost" size="icon" aria-label="关闭" onClick={onClose} disabled={working}><X className="size-4" /></Button> : null}
-      </div>
+      <RecordHeading title={record.name} meta={<>{status?<span aria-label={`当前状态：${statusText[status]}`}>{statusText[status]}</span>:null}{modelKey==='activity'?<div className="mt-1 flex flex-wrap gap-x-4 gap-y-1"><span className="inline-flex items-center gap-1.5"><CalendarDays className="size-4"/>{record.startDate||record.endDate?`${record.startDate||'开始日期待定'} → ${record.endDate||'结束日期待定'}`:'活动日期待定'}</span>{participants?<span className="inline-flex items-center gap-1.5"><Users className="size-4"/>{participants}</span>:null}</div>:null}</>} actions={<>{writable&&onEdit?<Button variant="primary" disabled={lifecycleBusy||working} onClick={onEdit}>{modelKey==='activity'?'编辑活动':'编辑'}</Button>:null}{writable&&status&&onLifecycleAction?<RecordLifecycleMenu model={modelKey} status={status} recordName={record.name} disabled={lifecycleBusy||working} onAction={onLifecycleAction}/>:null}{mode==='modal'?<Button variant="ghost" size="icon" aria-label="关闭" onClick={onClose} disabled={working}><X className="size-4"/></Button>:null}</>}/>
       {record.description ? (modelKey === 'activity'
         ? <CollapsibleDescription key={record.id} description={record.description} />
         : <p className="whitespace-pre-wrap text-sm text-stone-600">{record.description}</p>) : null}
