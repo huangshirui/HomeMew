@@ -1,3 +1,4 @@
+import { FormDrawer } from '../components/ui/form-drawer';
 import { RecordTitleField } from '../components/record-title-field';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -342,10 +343,10 @@ export function FootballManagePage() {
         {playerCursor && <Button variant="secondary" className="w-full"
           disabled={playerBusy} onClick={() => void fetchPlayers(playerSearch, playerCursor, true)}>加载更多球员</Button>}
       </Card>}
-    {teamDraft && <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/40 sm:items-center sm:p-6">
-      <form role="dialog" aria-modal="true" aria-label="编辑球队" className="max-h-[90dvh] w-full max-w-lg space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl"
-        onSubmit={saveTeam}>
-        <h2 className="text-lg font-semibold">{editingTeam ? '编辑球队' : '新建球队'}</h2>
+    {teamDraft && <FormDrawer title={editingTeam?'编辑球队':'新建球队'} busy={busy} onClose={closeTeam} onSubmit={saveTeam} footer={<div className="flex flex-wrap items-center justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={closeTeam} disabled={busy}>取消</Button>
+          <Button type="submit" variant="primary" disabled={busy}>保存</Button>
+        </div>}>
         <RecordTitleField label="球队名称 *" spaceId={spaceId} modelKey="person_group" icon={teamDraft.icon}
           recordId={editingTeam?.id} original={editingTeam?.presentation?.icon}
           onIconChange={icon => setTeamDraft(prev => prev ? {...prev,icon} : prev)}>
@@ -364,26 +365,16 @@ export function FootballManagePage() {
             disabled={busy}/>
           <p className="mt-2 text-xs text-stone-500">可以搜索并选择家庭成员或其他球员。移出球队不会删除球员档案或比赛记录。</p>
         </div>
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={closeTeam} disabled={busy}>取消</Button>
-          <Button type="submit" variant="primary" disabled={busy}>保存</Button>
-        </div>
-      </form>
-    </div>}
-    {personDialogOpen ? <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/40 sm:items-center sm:p-6">
-      <form role="dialog" aria-modal="true" aria-label="编辑球员" className="w-full max-w-md space-y-3 rounded-t-3xl bg-white p-5 sm:rounded-3xl"
-        onSubmit={savePlayer}>
-        <h2 className="font-semibold">{editingPerson ? '编辑球员' : '新建球员'}</h2>
+      </FormDrawer>}
+    {personDialogOpen ? <FormDrawer title={editingPerson?'编辑球员':'新建球员'} busy={busy} onClose={()=>{setPersonDraft('');setEditingPerson(null);setPersonDialogOpen(false);}} onSubmit={savePlayer} footer={<div className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="secondary" type="button" disabled={busy} onClick={() => {setPersonDraft('');setEditingPerson(null);setPersonDialogOpen(false);}}>取消</Button>
+          <Button variant="primary" type="submit" disabled={busy}>保存</Button>
+        </div>}>
         <label className="block text-sm">姓名 *
           <input autoFocus required maxLength={100} className={input} value={personDraft}
             onChange={e => setPersonDraft(e.target.value)}/>
         </label>
         <p className="text-xs text-stone-500">新建球员不会自动加入家庭成员。</p>
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" type="button" disabled={busy} onClick={() => {setPersonDraft('');setEditingPerson(null);setPersonDialogOpen(false);}}>取消</Button>
-          <Button variant="primary" type="submit" disabled={busy}>保存</Button>
-        </div>
-      </form>
-    </div> : null}
+      </FormDrawer> : null}
   </div>;
 }
