@@ -23,3 +23,6 @@ apps/miniprogram/miniprogram/**/*.js.map
 
 # Generated local PDF.js public runtime assets
 apps/web/public/pdf-assets/
+
+# Generated same-origin LifeSpace SDK build assets
+apps/web/public/crypto/

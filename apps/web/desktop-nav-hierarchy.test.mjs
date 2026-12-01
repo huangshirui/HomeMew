@@ -38,8 +38,8 @@ test('desktop navigation follows the five approved groups and model placement', 
   assert.equal((health.match(/label:/gu)||[]).length, 2);
   const memories = shell.match(/const memoriesNavigation = \[([\s\S]*?)\n\];/u)?.[1];
   assert.ok(memories);
-  ordered(memories, ["label: '日子'", "label: '纪念日'", "label: '许愿池'"]);
-  assert.equal((memories.match(/label:/gu)||[]).length, 3);
+  ordered(memories, ["label: '物品管理'", "label: '日子'", "label: '纪念日'", "label: '许愿池'"]);
+  assert.equal((memories.match(/label:/gu)||[]).length, 4);
   assert.doesNotMatch(memories, /family-health|football/u);
   assert.equal((shell.match(/<SidebarSection title=/gu)||[]).length, 5);
 });
@@ -61,7 +61,7 @@ test('More uses compact grouped icon tiles and shows the staging family role', (
   const health = more.slice(more.indexOf("title: '健康与运动'"), more.indexOf("title: '家庭生活'"));
   ordered(health, ["to: '/family-health'", "to: '/football'"]);
   const life = more.slice(more.indexOf("title: '家庭生活'"), more.indexOf("title: '家庭管理'"));
-  ordered(life, ["to: '/days'", "to: '/anniversaries'", "to: '/wishes'"]);
+  ordered(life, ["to: '/inventory'", "to: '/days'", "to: '/anniversaries'", "to: '/wishes'"]);
   assert.doesNotMatch(life, /family-health|football/u);
   assert.doesNotMatch(more, /to: '\/(calendar|tasks)'/u);
   assert.match(more, /grid grid-cols-3 gap-2\.5 sm:grid-cols-4/u);

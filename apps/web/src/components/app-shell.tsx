@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Settings,
   Users,
+  Package,
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
@@ -42,6 +43,7 @@ const healthNavigation = [
 ];
 
 const memoriesNavigation = [
+  { to: '/inventory', label: '物品管理', icon: Package },
   { to: '/days', label: '日子', icon: Clock3 },
   { to: '/anniversaries', label: '纪念日', icon: Gift },
   { to: '/wishes', label: '许愿池', icon: Heart },
