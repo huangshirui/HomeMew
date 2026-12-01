@@ -1,3 +1,4 @@
+import { SegmentedControl } from '../components/ui/view-switch';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CalendarDays, Check, Clock3, Gift, Minus, Plus, RefreshCw, Search, SlidersHorizontal, Target, Trash2, X } from 'lucide-react';
@@ -305,13 +306,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
       </Button> : null}
       {canCreate ? <Button variant="primary" onClick={newRecord}><Plus className="size-4" /> 新建{spec.title}</Button> : null}
     </PageHeader> : null}
-    {!detailMode && modelKey === 'activity' ? <div className="flex flex-wrap gap-2">
-      {ACTIVITY_STATUS_OPTIONS.map(({key,label}) =>
-        <button key={key} type="button" aria-pressed={activityStatus === key} onClick={() => setActivityStatus(key)}
-          className={`rounded-xl px-4 py-2 text-sm font-medium ${activityStatus === key ? 'bg-emerald-700 text-white' : 'bg-white text-stone-600 ring-1 ring-stone-200'}`}>
-          {label}
-        </button>)}
-    </div> : null}
+    {!detailMode && modelKey === 'activity' ? <SegmentedControl label="活动状态" value={activityStatus} options={ACTIVITY_STATUS_OPTIONS.map(({key,label})=>({value:key,label}))} onChange={setActivityStatus}/> : null}
     {!detailMode && modelKey === 'activity' && activityFilterOpen ? <div className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-4 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
       <label className={field}>搜索活动
         <span className="relative block"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-stone-400" />
@@ -326,13 +321,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
       <p className="text-xs text-stone-500 sm:self-end">“当前”包含尚未排期、或日期范围覆盖今天的活动；需要明确结束时可切换“已结束”查看历史。</p>
       {activityFiltersActive ? <button type="button" className="w-fit text-xs text-emerald-700 hover:underline" onClick={() => { setActivitySearchInput(''); setActivitySearch(''); setActivityPerson(''); setActivityStatus('active'); }}>清除筛选</button> : null}
     </div> : null}
-    {!detailMode && (modelKey === 'goal' || modelKey === 'habit') ? <div className="flex flex-wrap items-center gap-2">
-      {(['active','paused',...(modelKey === 'goal' ? ['achieved','abandoned'] : ['ended'])] as Status[]).map(key =>
-        <button key={key} type="button" aria-pressed={statusFilter === key} onClick={() => setStatusFilter(key)}
-          className={`rounded-xl px-3 py-2 text-xs font-medium ${statusFilter === key ? 'bg-emerald-700 text-white' : 'bg-white text-stone-500 ring-1 ring-stone-200'}`}>
-          {statusText[key]}
-        </button>)}
-    </div> : null}
+    {!detailMode && (modelKey === 'goal' || modelKey === 'habit') ? <SegmentedControl label="记录状态" value={statusFilter} options={(['active','paused',...(modelKey === 'goal' ? ['achieved','abandoned'] : ['ended'])] as Status[]).map(key=>({value:key,label:statusText[key]}))} onChange={setStatusFilter}/> : null}
     {error ? <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div> : null}
     {detailMode ? !currentFamily ? <Card className="p-6 text-sm text-stone-500">请先选择家庭。</Card>
       : detailLoading ? <Card className="p-6 text-sm text-stone-500">正在加载详情…</Card>
