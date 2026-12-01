@@ -42,8 +42,10 @@ export function App() {
             <Route path="football/:matchId" element={<FootballPage />} />
             <Route path="football/manage" element={<FootballManagePage />} />
             <Route path="family-health" element={<HealthPage />} />
-            <Route path="inventory" element={<InventoryPage />} />
-            <Route path="inventory/:recordId" element={<InventoryPage />} />
+            <Route path="inventory" element={<InventoryPage />}>
+              <Route index element={null}/>
+              <Route path=":recordId" element={null}/>
+            </Route>
             <Route path="wishes" element={<WishesPage />} />
             <Route path="family" element={<FamilyPage />} />
             <Route path="more" element={<MorePage />} />
