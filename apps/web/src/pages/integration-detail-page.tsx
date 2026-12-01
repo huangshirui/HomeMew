@@ -67,7 +67,7 @@ export function IntegrationDetailPage() {
   async function load({preserveContent=false}:{preserveContent?:boolean}={}){
     const g=++generation.current;
     if(!currentFamily||!manager||!integrationId){setSystem(null);setLoading(false);return;}
-    if(!preserveContent)setLoading(true);
+    if (!preserveContent) setLoading(true);
     setError(null);
     try{
       const value=await apiRequest<ExternalSystem>(`/api/integrations/${encodeURIComponent(integrationId)}?spaceId=${encodeURIComponent(currentFamily.id)}`);
