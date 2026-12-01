@@ -1,3 +1,5 @@
+import { controlClass } from '../components/ui/form-control';
+import { useListReturn } from '../lib/use-list-return';
 import { useCursorList } from '../lib/use-cursor-list';
 import { CursorListFooter } from '../components/ui/cursor-list-footer';
 import { ListState } from '../components/ui/list-state';
@@ -8,7 +10,7 @@ import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { Tabs } from '../components/ui/view-switch';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useMatch } from 'react-router-dom';
 import { CalendarDays, ChevronDown, ChevronLeft, Clock3, Handshake, Plus, Shield, SlidersHorizontal, Trash2, Trophy, X } from 'lucide-react';
 import { useHousehold } from '../components/household-provider';
 import { RecordIconField, RecordIconMark, emptyIconDraft, iconDraftFor, presentationToSave, type RecordIconDraft } from '../components/record-icon';
@@ -35,7 +37,7 @@ import {
   performanceDraft, performancePayload, performanceTitle, queryAllBounded, readPerformanceSchema,
 } from './football-domain';
 
-const input = 'h-10 w-full min-w-0 rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-emerald-500';
+const input = controlClass;
 const label = 'block space-y-1 text-sm font-medium text-stone-700';
 const quickTypes = ['goal', 'assist', 'shot', 'key_pass', 'successful_dribble', 'tackle', 'interception', 'clearance'];
 // The eight curated icons belong to HomeMew UX, not to the LifeSpace event model.
@@ -64,7 +66,7 @@ export function FootballPage() {
   const { currentFamily, members, user, loading: householdLoading } = useHousehold();
   const navigate = useNavigate();
   const location = useLocation();
-  const { matchId } = useParams<'matchId'>();
+  const matchId=useMatch('/football/:matchId')?.params.matchId;
   const isDetail = Boolean(matchId);
   const managing = location.pathname.endsWith('/manage');
   const spaceId = currentFamily?.id;
@@ -123,8 +125,11 @@ export function FootballPage() {
   const teamNames = useMemo(() => new Map(teams.map(t => [t.id, t.name])), [teams]);
   const teamRecords = useMemo(() => new Map(teams.map(t => [t.id, t])), [teams]);
   const competitionNames = useMemo(() => new Map(competitions.map(t => [t.id, t.name])), [competitions]);
-  const list=useCursorList<FootballMatch,string>({queryKey:JSON.stringify([spaceId,user?.id,filters,appliedSearch]),revision:refresh,enabled:!!spaceId&&!isDetail&&tab==='record',authorityError:isAuthorityError,errorMessage:message,load:cursor=>queryModelRecords<FootballMatch>(spaceId!,'football_match',{...(appliedSearch?{search:{text:appliedSearch}}:{}),...(matchQueryFilter(filters)?{filter:matchQueryFilter(filters)}:{}),sort:[{field:'matchDate',direction:'desc'}],page:{limit:20,cursor}})});
+  const listScope=JSON.stringify([spaceId,user?.id]);
+  const [initializedScope,setInitializedScope]=useState('');
+  const list=useCursorList<FootballMatch,string>({queryKey:JSON.stringify([spaceId,user?.id,filters,appliedSearch]),revision:refresh,enabled:!!spaceId&&initializedScope===listScope&&!isDetail&&tab==='record',authorityError:isAuthorityError,errorMessage:message,load:cursor=>queryModelRecords<FootballMatch>(spaceId!,'football_match',{...(appliedSearch?{search:{text:appliedSearch}}:{}),...(matchQueryFilter(filters)?{filter:matchQueryFilter(filters)}:{}),sort:[{field:'matchDate',direction:'desc'}],page:{limit:20,cursor}})});
   const matches=list.items,loading=!list.loaded||list.loading;
+  const captureList=useListReturn(matchId,list.loaded&&!list.loading&&initializedScope===listScope,listScope);
   const referenceMatches = useMemo(() => isDetail ? (selected ? [selected] : []) : matches,
     [isDetail, selected, matches]);
   const familyPeople = useMemo(() => members.filter(m => m.personId).map(m => ({
@@ -140,13 +145,15 @@ export function FootballPage() {
       if (!spaceId) { initializedListContext.current = ''; setPersonId(''); }
       return;
     }
-    const context = [spaceId, user?.id ?? '', isDetail ? 'detail' : 'list'].join(':');
+    const context = listScope;
     if (initializedListContext.current === context) {
       // A household member refresh must not silently clear the user's search or filters.
       setPersonId(prev => familyPeople.some(p => p.id === prev) ? prev : familyPeople[0]?.id ?? '');
+      if(!isDetail&&filters.playerPersonId&&familyPeople.some(p=>p.id===filters.playerPersonId))setPersonId(filters.playerPersonId);
       return;
     }
     initializedListContext.current = context;
+    setInitializedScope(listScope);
     const saved = rememberedPerson(spaceId);
     const defaultPerson = familyPeople.find(p => p.id === saved)?.id ??
       familyPeople.find(p => p.name.toLocaleLowerCase().includes('kk'))?.id ??
@@ -166,16 +173,18 @@ export function FootballPage() {
     }
   }, [spaceId, user?.id, householdLoading, familyPeople, isDetail]);
   function openMatchDetail(record: FootballMatch) {
+    captureList();
     if (spaceId) rememberFootballList(spaceId, user?.id ?? '', {
       tab, filters, searchInput, appliedSearch, filterOpen, scrollY: window.scrollY,
     });
     navigate('/football/' + encodeURIComponent(record.id));
   }
   function returnToMatchList() { navigate('/football'); }
+  useEffect(()=>{if(!isDetail&&initializedScope===listScope&&spaceId)consumeFootballList(spaceId,user?.id??'');},[isDetail,initializedScope,listScope]);
   function selectPerson(id: string) {
     setPersonId(id);
     if (spaceId) rememberPerson(spaceId, id);
-    setFilters(prev => ({ ...prev, playerPersonId: id }));
+    if(!isDetail)setFilters(prev => ({ ...prev, playerPersonId: id }));
   }
   useEffect(() => {
     setSelected(null); setPerformances([]); setEventsError('');

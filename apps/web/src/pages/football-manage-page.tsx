@@ -1,3 +1,4 @@
+import { controlClass } from '../components/ui/form-control';
 import { Tabs } from '../components/ui/view-switch';
 import { useToast } from '../components/ui/toast';
 import { FormDrawer } from '../components/ui/form-drawer';
@@ -18,7 +19,7 @@ import { FootballPersonPicker } from './football-person-picker';
 import { fetchUniqueFootballReferences } from './football-reference-hydration';
 import { readRecentFootballReferences, rememberFootballReference } from './football-recent-references';
 
-const input = 'h-10 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-emerald-500';
+const input = controlClass;
 const personPath = (space: string, id?: string) => '/api/lifespace/core/v1/spaces/' + encodeURIComponent(space) +
   '/people' + (id ? '/' + encodeURIComponent(id) : '');
 type EditablePerson = FootballPerson & { version: number; linkedUser?: boolean };

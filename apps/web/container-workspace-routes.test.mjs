@@ -10,9 +10,10 @@ const calendar = read('./src/pages/calendar-page.tsx');
 
 test('Activity Goal Habit have deep-linked detail routes, not container dialogs', () => {
   for (const [path, model] of [['activities','activity'],['goals','goal'],['habits','habit']]) {
-    assert.ok(app.includes(`path="${path}/:recordId" element={<DomainPage modelKey="${model}" />}`));
+    assert.ok(app.includes(`path="${path}" element={<DomainPage key="${model}" modelKey="${model}" />}>`));
+    assert.match(app, /<Route path=":recordId" element=\{null\}\/>/);
   }
-  assert.match(page, /useParams<\{ recordId\?: string \}>\(\)/);
+  assert.match(page, /useMatch\(`\/\$\{modelKey[\s\S]*?\/\:recordId`\)\?\.params.recordId/);
   assert.match(page, /apiRequest<DomainRecord>\(url\(currentFamily\.id, modelKey, recordId\)\)/);
   assert.match(page, /detailMode \? !currentFamily/);
   assert.match(page, /mode="page"/);
@@ -72,6 +73,6 @@ test('LifeSpace detail GET populates the viewed record; never loops into navigat
   assert.ok(detailLoad, 'detail must GET by model key and record ID');
   assert.match(detailLoad, /\.then\(record => \{ if \(!cancelled\) setContainerFor\(record\); \}\)/);
   assert.doesNotMatch(detailLoad, /openDetail\(|navigate\(/);
-  assert.match(page, /: !containerFor \? <Card/);
+  assert.match(page, /: !containerFor\|\|containerFor.id!==recordId \? <Card/);
   assert.match(page, /record=\{containerFor\}/);
 });

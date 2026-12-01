@@ -1,3 +1,6 @@
+import { controlClass } from '../components/ui/form-control';
+import { ListState } from '../components/ui/list-state';
+import { useToast } from '../components/ui/toast';
 import { Check, Clipboard, LoaderCircle, LogIn, LogOut, Plus, ShieldCheck, Trash2, UserMinus, Users } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -48,6 +51,7 @@ function lifecycleError(cause: unknown, fallback: string) {
 
 export function FamilyPage() {
   const navigate = useNavigate();
+  const toast=useToast();
   const { user, currentFamily, members, loading, error, refresh, refreshMembers } = useHousehold();
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
@@ -88,6 +92,7 @@ export function FamilyPage() {
         body: JSON.stringify({ name, timezone: 'Asia/Shanghai' }),
       });
       setFamilyName('');
+      toast('家庭已创建');
       await refresh();
     } catch (cause) {
       setActionError(householdErrorMessage(cause, '创建家庭失败'));
@@ -125,6 +130,7 @@ export function FamilyPage() {
         body: JSON.stringify({ token }),
       });
       setJoinToken('');
+      toast('已加入家庭');
       await refresh();
     } catch (cause) {
       setActionError(householdErrorMessage(cause, '加入家庭失败'));
@@ -142,6 +148,7 @@ export function FamilyPage() {
         method: 'PATCH',
         body: JSON.stringify({ role, version: member.version }),
       });
+      toast('成员角色已更新');
       await refreshMembers();
     } catch (cause) {
       setActionError(householdErrorMessage(cause, '修改成员角色失败'));
@@ -159,6 +166,7 @@ export function FamilyPage() {
       await apiRequest(`/api/lifespace/core/v1/spaces/${encodeURIComponent(currentFamily.id)}/members/${encodeURIComponent(member.userId)}`, {
         method: 'DELETE',
       });
+      toast('成员已移除');
       await refreshMembers();
     } catch (cause) {
       setActionError(householdErrorMessage(cause, '移除成员失败'));
@@ -191,6 +199,7 @@ export function FamilyPage() {
     try {
       await navigator.clipboard.writeText(inviteToken);
       setCopied(true);
+      toast('邀请码已复制');
     } catch {
       setActionError('复制失败，请手工选择邀请码');
     }
@@ -240,7 +249,7 @@ export function FamilyPage() {
   }
 
   if (loading) {
-    return <div className="flex min-h-[320px] items-center justify-center gap-3 text-sm text-stone-500"><LoaderCircle className="size-5 animate-spin" /> 正在加载家庭…</div>;
+    return <ListState loading={true} error="" retry={()=>void refresh()} label="家庭"/>;
   }
 
   if (!currentFamily) {
@@ -267,7 +276,7 @@ export function FamilyPage() {
                 <label className="block text-sm font-medium text-stone-700">
                   家庭名称
                   <input
-                    className="mt-2 h-11 w-full rounded-2xl border border-stone-200 bg-white px-3 text-sm text-stone-900 outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/10"
+                    className={controlClass+' mt-2'}
                     value={familyName}
                     onChange={(event) => setFamilyName(event.target.value)}
                     placeholder="例如：我们家"
@@ -294,7 +303,7 @@ export function FamilyPage() {
                 <label className="block text-sm font-medium text-stone-700">
                   家庭邀请码
                   <input
-                    className="mt-2 h-11 w-full rounded-2xl border border-stone-200 bg-white px-3 font-mono text-sm text-stone-900 outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/10"
+                    className={controlClass+' mt-2 font-mono'}
                     value={joinToken}
                     onChange={(event) => setJoinToken(event.target.value)}
                     placeholder="粘贴邀请码"

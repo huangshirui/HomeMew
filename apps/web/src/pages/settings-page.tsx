@@ -1,6 +1,6 @@
+import { RecordRow } from '../components/ui/record-presentation';
 import { ExternalLink, ShieldCheck, Users } from 'lucide-react';
 import { PageHeader } from '../components/ui/page-header';
-import { Link } from 'react-router-dom';
 import { Card } from '../components/ui/card';
 import { IntegrationsPage } from './integrations-page';
 
@@ -19,19 +19,9 @@ export function SettingsPage({ section }: { section?: 'integrations' }) {
     <div className="space-y-4 sm:space-y-5">
       <PageHeader title="设置" />
 
-      <div className="grid gap-3 md:grid-cols-2">
-        {settings.map(({ icon: Icon, title, description, to, enabled }) => {
-          const content = (
-            <Card className="h-full p-5 transition hover:-translate-y-0.5 hover:shadow-md">
-              <span className="grid size-10 place-items-center rounded-2xl bg-emerald-50 text-emerald-700"><Icon className="size-5" /></span>
-              <p className="mt-4 font-semibold text-stone-900">{title}</p>
-              <p className="mt-1 text-sm leading-6 text-stone-500">{description}</p>
-              {!enabled ? <span className="mt-4 inline-block text-xs font-medium text-stone-400">后续阶段</span> : null}
-            </Card>
-          );
-          return enabled && to ? <Link key={title} to={to}>{content}</Link> : <div key={title}>{content}</div>;
-        })}
-      </div>
+      <Card className="divide-y divide-stone-100">
+        {settings.map(({icon:Icon,title,description,to,enabled})=><RecordRow key={title} icon={<Icon className="size-5"/>} title={title} meta={description} to={enabled?to:undefined} trailing={!enabled?<span className="text-xs text-stone-400">后续阶段</span>:undefined}/>)}
+      </Card>
     </div>
   );
 }

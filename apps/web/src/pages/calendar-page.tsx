@@ -1,3 +1,4 @@
+import { controlClass, textareaClass } from '../components/ui/form-control';
 import { CursorListFooter } from '../components/ui/cursor-list-footer';
 import { ListState } from '../components/ui/list-state';
 import { isAuthorityError } from '../lib/list-authority';
@@ -78,8 +79,7 @@ export type EventDraft = {
 type CalendarRange = { startDate: string; endDateExclusive: string };
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
-const inputClass = 'h-10 w-full rounded-2xl border border-stone-200 bg-white px-3 text-sm text-stone-900 outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100';
-const textareaClass = 'min-h-24 w-full resize-y rounded-2xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100';
+const inputClass = controlClass;
 
 function dateFromKey(value: string) {
   return new Date(`${value}T00:00:00.000Z`);

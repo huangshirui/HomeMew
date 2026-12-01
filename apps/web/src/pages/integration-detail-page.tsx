@@ -1,3 +1,7 @@
+import { ListState } from '../components/ui/list-state';
+import { useToast } from '../components/ui/toast';
+import { controlClass, textareaClass } from '../components/ui/form-control';
+import { isAuthorityError } from '../lib/list-authority';
 import {
   ArrowLeft,
   Bot,
@@ -7,7 +11,7 @@ import {
   Server,
   Webhook,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { useHousehold } from '../components/household-provider';
@@ -47,6 +51,8 @@ function CapabilitySummary({ system }: { system: ExternalSystem }) {
 export function IntegrationDetailPage() {
   const { integrationId = '' } = useParams();
   const { currentFamily } = useHousehold();
+  const toast=useToast();
+  const generation=useRef(0),scopeGeneration=useRef(0);
   const [system, setSystem] = useState<ExternalSystem | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,38 +60,33 @@ export function IntegrationDetailPage() {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const editingRef=useRef(false);editingRef.current=editing;
 
   const manager = currentFamily?.role === 'owner' || currentFamily?.role === 'admin';
 
-  async function load({ preserveContent = false }: { preserveContent?: boolean } = {}) {
-    if (!currentFamily || !manager || !integrationId) {
-      setSystem(null);
-      setLoading(false);
-      return;
-    }
+  async function load({preserveContent=false}:{preserveContent?:boolean}={}){
+    const g=++generation.current;
+    if(!currentFamily||!manager||!integrationId){setSystem(null);setLoading(false);return;}
     if (!preserveContent) setLoading(true);
     setError(null);
-    try {
-      const value = await apiRequest<ExternalSystem>(
-        `/api/integrations/${encodeURIComponent(integrationId)}?spaceId=${encodeURIComponent(currentFamily.id)}`,
-      );
+    try{
+      const value=await apiRequest<ExternalSystem>(`/api/integrations/${encodeURIComponent(integrationId)}?spaceId=${encodeURIComponent(currentFamily.id)}`);
+      if(g!==generation.current)return;
       setSystem(value);
-      setName(value.displayName);
-      setDescription(value.description ?? '');
-    } catch (cause) {
-      setError(displayIntegrationError(cause, '加载外部系统失败'));
-      if (!preserveContent) setSystem(null);
-    } finally {
-      if (!preserveContent) setLoading(false);
-    }
+      if(!editingRef.current){setName(value.displayName);setDescription(value.description??'');}
+    }catch(cause){if(g!==generation.current)return;setError(displayIntegrationError(cause,'加载外部系统失败'));if(isAuthorityError(cause)){scopeGeneration.current++;setBusy(false);}if(!preserveContent||isAuthorityError(cause)){setSystem(null);setEditing(false);setName('');setDescription('');}}
+    finally{if(g===generation.current)setLoading(false);}
   }
 
-  useEffect(() => {
-    void load();
-  }, [currentFamily?.id, manager, integrationId]);
+  useEffect(()=>{
+    setSystem(null);setEditing(false);editingRef.current=false;setName('');setDescription('');setBusy(false);
+    void load();return()=>{generation.current++;scopeGeneration.current++;};
+  },[currentFamily?.id,manager,integrationId]);
 
   async function saveMetadata() {
-    if (!currentFamily || !system || !name.trim()) return;
+    if (!currentFamily || !manager || !system || system.id!==integrationId || busy || !name.trim()) return;
+    const scope=scopeGeneration.current;
+    const g=++generation.current;
     setBusy(true);
     setError(null);
     try {
@@ -97,14 +98,20 @@ export function IntegrationDetailPage() {
           description,
         }),
       });
-      setSystem(value);
+      if(scope!==scopeGeneration.current)return;
+      const concurrentRead=g!==generation.current;
+      generation.current++;
+      setSystem(old=>old&&old.id===value.id?{...old,displayName:value.displayName,description:value.description}:value);
       setName(value.displayName);
       setDescription(value.description ?? '');
-      setEditing(false);
+      setEditing(false);editingRef.current=false;toast('外部系统信息已保存');
+      if(concurrentRead)await load({preserveContent:true});
     } catch (cause) {
+      if(scope!==scopeGeneration.current)return;
+      if(isAuthorityError(cause)){setSystem(null);setEditing(false);setName('');setDescription('');}
       setError(displayIntegrationError(cause, '保存外部系统信息失败'));
     } finally {
-      setBusy(false);
+      if(scope===scopeGeneration.current)setBusy(false);
     }
   }
 
@@ -113,16 +120,12 @@ export function IntegrationDetailPage() {
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <Link to="/settings/integrations" className="inline-flex items-center gap-2 text-sm font-medium text-stone-500 hover:text-stone-800">
-        <ArrowLeft className="size-4" />返回外部系统
-      </Link>
+      <div className="hidden lg:block"><Link to="/settings/integrations" className="inline-flex items-center gap-2 text-sm font-medium text-stone-500 hover:text-stone-800"><ArrowLeft className="size-4"/>返回外部系统</Link></div>
 
-      {error && <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {system&&error&&<p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
 
-      {loading ? (
-        <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-stone-500"><LoaderCircle className="size-4 animate-spin" />正在加载外部系统…</div>
-      ) : !system ? (
-        <Card className="p-8 text-center text-sm text-stone-500">找不到这个外部系统，或者它已经不属于当前家庭。</Card>
+      {loading||!system||system.id!==integrationId ? (
+        <><PageHeader title="外部系统详情" mobileBackTo="/settings/integrations"/><ListState loading={loading} error={error??(!loading?'找不到这个外部系统，或者它已经不属于当前家庭。':'')} retry={()=>void load()} label="外部系统"/></>
       ) : (
         <>
           <PageHeader title={system.displayName} mobileBackTo="/settings/integrations"
@@ -143,7 +146,7 @@ export function IntegrationDetailPage() {
                 <div className="grid gap-4 rounded-2xl bg-stone-50 p-4 lg:grid-cols-2">
                   <label className="text-sm font-medium text-stone-700">名称
                     <input
-                      className="mt-2 h-10 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                      className={controlClass+' mt-2'}
                       maxLength={100}
                       value={name}
                       onChange={(event) => setName(event.target.value)}
@@ -151,7 +154,7 @@ export function IntegrationDetailPage() {
                   </label>
                   <label className="text-sm font-medium text-stone-700">说明
                     <textarea
-                      className="mt-2 min-h-24 w-full resize-y rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                      className={textareaClass+' mt-2'}
                       maxLength={400}
                       value={description}
                       onChange={(event) => setDescription(event.target.value)}

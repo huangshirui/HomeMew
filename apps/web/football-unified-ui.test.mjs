@@ -303,8 +303,8 @@ test('competition labels resolve only page-referenced Activity IDs, with retry a
 });
 
 test('match record button opens a standalone routable detail, not inline selection', () => {
-  assert.match(app, /path="football\/:matchId" element=\{<FootballPage \/>\}/);
-  assert.match(page, /useParams<'matchId'>\(\)/);
+  assert.match(app, /path="football" element=\{<FootballPage \/>\}>[\s\S]*?<Route path=":matchId" element=\{null\}\/>/);
+  assert.match(page, /useMatch\('\/football\/:matchId'\)\?\.params.matchId/);
   assert.match(page, /navigate\('\/football\/' \+ encodeURIComponent\(record\.id\)\)/);
   assert.match(page, /onClick=\{\(\) => openMatchDetail\(m\)\}/);
   assert.match(page, /apiRequest<FootballMatch>\(modelUrl\(spaceId, 'football_match', matchId\)\)/);

@@ -1,3 +1,4 @@
+import { controlClass } from '../components/ui/form-control';
 import { ListState } from '../components/ui/list-state';
 import { RecordRow, RecordHeading, PropertyRow } from '../components/ui/record-presentation';
 import { RecordActionMenu } from '../components/ui/record-action-menu';
@@ -43,7 +44,7 @@ const thingFields: Field[] = [{key:'name',label:'物品名称',required:true,max
 const planFields: Field[] = [{key:'name',label:'维护名称',required:true,max:100},{key:'description',label:'维护说明',type:'textarea',max:5000},{key:'firstDueDate',label:'首次执行日期',type:'date'},{key:'endDate',label:'结束日期',type:'date'}];
 const typeFields: Field[] = [{key:'name',label:'类型名称',required:true,max:100},{key:'description',label:'类型说明',type:'textarea',max:2000}];
 const taskFields: Field[] = [{key:'name',label:'任务名称',required:true,max:100},{key:'description',label:'维护说明',type:'textarea',max:5000},{key:'dueDate',label:'截止日期',type:'date'}];
-const input = 'h-10 min-w-0 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100';
+const input = controlClass;
 const fieldLabel = 'block min-w-0 space-y-1.5 text-sm font-medium text-stone-700';
 const path = (space: string,model: Model,id?:string) => '/api/lifespace/core/v1/spaces/'+encodeURIComponent(space)+'/models/'+model+'/records'+(id?'/'+encodeURIComponent(id):'');
 const relation = (field:string,value:string):CanonicalQueryFilter => ({field,op:'contains',value});

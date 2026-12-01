@@ -1,3 +1,4 @@
+import { controlClass, textareaClass } from '../components/ui/form-control';
 import { FilterPanel } from '../components/ui/filter-panel';
 import { useCursorList } from '../lib/use-cursor-list';
 import { CursorListFooter } from '../components/ui/cursor-list-footer';
@@ -42,8 +43,7 @@ export type TaskDraft = { name: string; description: string; dueDate: string; as
 type Tab = 'pending' | 'completed';
 type DueFilter = 'all' | 'overdue' | 'today' | 'next7' | 'none';
 
-const inputClass = 'h-10 w-full rounded-2xl border border-stone-200 bg-white px-3 text-sm text-stone-900 outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100';
-const textareaClass = 'min-h-24 w-full resize-y rounded-2xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 outline-none transition focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100';
+const inputClass = controlClass;
 
 function dateInZone(timeZone: string) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());

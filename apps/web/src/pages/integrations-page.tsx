@@ -1,6 +1,12 @@
+import { RecordRow } from '../components/ui/record-presentation';
+import { RefreshButton } from '../components/ui/refresh-button';
+import { ListState } from '../components/ui/list-state';
+import { EmptyState } from '../components/ui/empty-state';
+import { useToast } from '../components/ui/toast';
+import { controlClass, textareaClass } from '../components/ui/form-control';
+import { isAuthorityError } from '../lib/list-authority';
 import {
   Bot,
-  ChevronRight,
   ExternalLink,
   LoaderCircle,
   Plus,
@@ -8,8 +14,8 @@ import {
   ShieldCheck,
   Webhook,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useHousehold } from '../components/household-provider';
 import { Button } from '../components/ui/button';
 import { PageHeader } from '../components/ui/page-header';
@@ -32,33 +38,19 @@ function CapabilityBadge({ active, icon: Icon, children }: {
 
 function ExternalSystemListItem({ system }: { system: ExternalSystem }) {
   return (
-    <Link to={`/settings/integrations/${encodeURIComponent(system.id)}`} className="block">
-      <Card className="transition hover:-translate-y-0.5 hover:shadow-md">
-        <CardContent className="flex items-center gap-4 py-5">
-          <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-amber-50 text-amber-800">
-            <ExternalLink className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate font-semibold text-stone-900">{system.displayName}</h2>
-            <p className="mt-1 truncate text-sm text-stone-500">{system.description || '没有说明'}</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <CapabilityBadge active={Boolean(system.servicePrincipalId)} icon={Server}>Service Access</CapabilityBadge>
-              <CapabilityBadge active={Boolean(system.agentId)} icon={Bot}>Agent Access</CapabilityBadge>
-              <CapabilityBadge active={Boolean(system.servicePrincipalId)} icon={Webhook}>Event Push 可配置</CapabilityBadge>
-            </div>
-          </div>
-          <ChevronRight className="size-5 shrink-0 text-stone-300" />
-        </CardContent>
-      </Card>
-    </Link>
+    <RecordRow to={`/settings/integrations/${encodeURIComponent(system.id)}`} icon={<ExternalLink className="size-5"/>} title={system.displayName} meta={<><span className="block break-words">{system.description||'没有说明'}</span><span className="mt-2 flex flex-wrap gap-1.5"><CapabilityBadge active={Boolean(system.servicePrincipalId)} icon={Server}>Service Access</CapabilityBadge><CapabilityBadge active={Boolean(system.agentId)} icon={Bot}>Agent Access</CapabilityBadge><CapabilityBadge active={Boolean(system.servicePrincipalId)} icon={Webhook}>Event Push 可配置</CapabilityBadge></span></>}/>
   );
 }
 
 export function IntegrationsPage() {
   const { currentFamily } = useHousehold();
   const navigate = useNavigate();
+  const toast=useToast();
+  const generation=useRef(0),live=useRef(true);
   const [systems, setSystems] = useState<ExternalSystem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadedScope,setLoadedScope]=useState('');
+  const [loadError,setLoadError]=useState('');
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -67,28 +59,27 @@ export function IntegrationsPage() {
 
   const manager = currentFamily?.role === 'owner' || currentFamily?.role === 'admin';
 
-  async function load() {
-    if (!currentFamily || !manager) {
-      setSystems([]);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      setSystems(await apiRequest<ExternalSystem[]>(`/api/integrations?spaceId=${encodeURIComponent(currentFamily.id)}`));
-    } catch (cause) {
-      setError(displayIntegrationError(cause, '加载外部系统失败'));
-    } finally {
-      setLoading(false);
-    }
+  const scope=currentFamily?.id??'';
+  async function load(){
+    const g=++generation.current;
+    if(!scope||!manager){setSystems([]);setLoadedScope('');setLoading(false);return;}
+    setLoading(true);setLoadError('');
+    try{
+      const result=await apiRequest<ExternalSystem[]>(`/api/integrations?spaceId=${encodeURIComponent(scope)}`);
+      if(g!==generation.current)return;
+      setSystems(result);setLoadedScope(scope);
+    }catch(cause){
+      if(g!==generation.current)return;
+      if(isAuthorityError(cause)){setSystems([]);setLoadedScope('');}
+      setLoadError(displayIntegrationError(cause,'加载外部系统失败'));
+    }finally{if(g===generation.current)setLoading(false);}
   }
-
-  useEffect(() => {
-    void load();
-  }, [currentFamily?.id, manager]);
+  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
+  useEffect(()=>{setSystems([]);setLoadedScope('');void load();return()=>{generation.current++;};},[scope,manager]);
+  const rows=manager&&loadedScope===scope?systems:[];
 
   async function createSystem() {
-    if (!currentFamily || !name.trim()) return;
+    if (!currentFamily || !manager || creating || !name.trim()) return;
     setCreating(true);
     setError(null);
     try {
@@ -100,6 +91,8 @@ export function IntegrationsPage() {
           description,
         }),
       });
+      if(!live.current)return;
+      toast('外部系统已创建');
       setName('');
       setDescription('');
       setShowCreate(false);
@@ -131,7 +124,8 @@ export function IntegrationsPage() {
         </Card>
       )}
 
-      {error && <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {manager&&<div className="flex items-center gap-2"><RefreshButton loading={loading} disabled={creating||showCreate} onRefresh={()=>void load()}/></div>}
 
       {manager && showCreate && (
         <Card>
@@ -146,7 +140,7 @@ export function IntegrationsPage() {
               <label className="block text-sm font-medium text-stone-700">
                 名称
                 <input
-                  className="mt-2 h-10 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                  className={controlClass+' mt-2'}
                   maxLength={100}
                   placeholder="例如：家庭自动化平台"
                   value={name}
@@ -156,7 +150,7 @@ export function IntegrationsPage() {
               <label className="block text-sm font-medium text-stone-700">
                 说明
                 <textarea
-                  className="mt-2 min-h-24 w-full resize-y rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-100"
+                  className={textareaClass+' mt-2'}
                   maxLength={400}
                   placeholder="这个系统做什么、部署在哪里……"
                   value={description}
@@ -175,20 +169,8 @@ export function IntegrationsPage() {
         </Card>
       )}
 
-      {loading ? (
-        <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-stone-500">
-          <LoaderCircle className="size-4 animate-spin" />正在加载外部系统…
-        </div>
-      ) : systems.length ? (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {systems.map((system) => <ExternalSystemListItem key={system.id} system={system} />)}
-        </div>
-      ) : manager ? (
-        <Card className="p-8 text-center">
-          <p className="font-medium text-stone-800">还没有外部系统</p>
-          <p className="mt-2 text-sm text-stone-500">添加要连接的服务后，就可以逐项设置需要的功能。</p>
-        </Card>
-      ) : null}
+      {manager&&<ListState loading={loading&&loadedScope!==scope} error={loadError} retry={()=>void load()} label="外部系统"/>}
+      {rows.length?<Card className="divide-y divide-stone-100">{rows.map(system=><ExternalSystemListItem key={system.id} system={system}/>)}</Card>:manager&&!loading&&!loadError&&loadedScope===scope?<EmptyState icon={<ExternalLink className="size-5"/>} title="还没有外部系统" description="添加后即可配置需要的接入能力。" actionLabel="新建外部系统" onAction={()=>setShowCreate(true)}/>:null}
     </div>
   );
 }
