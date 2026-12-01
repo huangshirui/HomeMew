@@ -7,7 +7,7 @@ HomeMew is the household product/application layer. **LifeSpace is the platform 
 1. `docs/architecture.md`
 2. `docs/product-rules.md`
 3. Accepted decisions under `docs/decisions/` that apply to the surface being changed
-4. The README and nested `AGENTS.md` for the HomeMew surface being changed
+4. The README and nested `AGENTS.md` for the HomeMew surface being changed; for Web UI (including generated applications), read `docs/decisions/2026-12-01-web-host-ux-contract.md` and its reference components
 5. The current LifeSpace contracts/implementation relevant to the change (read-only unless the user separately authorizes a LifeSpace change)
 6. Relevant tests and implementation files
 
