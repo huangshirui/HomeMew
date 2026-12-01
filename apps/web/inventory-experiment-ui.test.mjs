@@ -5,7 +5,7 @@ const read = path => readFileSync(new URL(path,import.meta.url),'utf8');
 const page=read('./src/pages/inventory-page.tsx');
 test('inventory registers desktop, mobile and detail routes',()=>{
   assert.match(read('./src/app.tsx'),/path="inventory"/);
-  assert.match(read('./src/app.tsx'),/path="inventory\/:recordId"/);
+  assert.match(read('./src/app.tsx'),/path="inventory" element=\{<InventoryPage \/>\}>[\s\S]*?path=":recordId"/);
   assert.match(read('./src/components/app-shell.tsx'),/to: '\/inventory'/);
   assert.match(read('./src/pages/more-page.tsx'),/to: '\/inventory'/);
 });
@@ -72,7 +72,7 @@ test('inventory lifecycle retains history and uses governed task Actions',()=>{
   assert.match(page,/actOnTask\(t,'skip-occurrence'\)/);
   assert.match(page,/actOnTask\(t,'cancel'\)/);
   assert.match(page,/JSON.stringify\(\{status,version:row.version\}\)/);
-  assert.match(page,/and:\[relation\('typeRef',typeFilter\),\{field:'status',op:'eq'/);
+  assert.match(read('./src/lib/inventory-list-query.mjs'),/predicate\('typeRef','contains',typeRef\)/);
   assert.doesNotMatch(page,/method:'DELETE'/);
 });
 
@@ -83,7 +83,7 @@ test('inventory inherits HomeMew mobile header and on-demand filters',()=>{
   assert.match(page, /!typeMode&&filterOpen/);
   assert.match(page, /mobileBackTo=\{recordId\|\|typeMode\?/);
   assert.match(page, /\/inventory\?view=types/);
-  assert.match(page, /variant="ghost" disabled=\{loading\|\|busy\|\|taskBusy\|\|!!draft\}/);
+  assert.match(page, /variant="ghost" disabled=\{loading\|\|list.loading\|\|list.more\|\|busy\|\|taskBusy\|\|!!draft\}/);
 });
 test('inventory, Content and encrypted editors share responsive host modal',()=>{
   const modal=read('./src/components/ui/record-editor-modal.tsx');
@@ -130,7 +130,7 @@ test('object editor coordinates profile fields and acknowledged partial commits'
   assert.doesNotMatch(page,/添加档案|请先创建基本档案/);
 });
 test('details preserve data and scope loads to visited tabs',()=>{
-  assert.match(page,/role="tablist"/);
+  assert.match(page,/<Tabs label="物品详情"/);
   assert.match(page,/if\(!space\|\|!recordId\|\|!plansVisited\)return/);
   assert.match(page,/if\(!space\|\|!recordId\|\|!tasksVisited\)return/);
   assert.match(page,/hidden=\{tab!=='overview'\}/);
