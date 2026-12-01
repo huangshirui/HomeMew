@@ -1,4 +1,4 @@
-import { RecordRow } from '../components/ui/record-presentation';
+import { RecordRow, RecordMark } from '../components/ui/record-presentation';
 import { RecordActionMenu } from '../components/ui/record-action-menu';
 import { FilterPanel } from '../components/ui/filter-panel';
 import { useCursorList } from '../lib/use-cursor-list';
@@ -8,7 +8,7 @@ import { isAuthorityError } from '../lib/list-authority';
 import { RefreshButton } from '../components/ui/refresh-button';
 import { FormDrawer } from '../components/ui/form-drawer';
 import { SegmentedControl } from '../components/ui/view-switch';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CalendarDays, Check, Clock3, Gift, Minus, Plus, Search, SlidersHorizontal, Target, Trash2, X } from 'lucide-react';
 import { RecordTitleField } from '../components/record-title-field';
@@ -145,6 +145,8 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
   const [historyError, setHistoryError] = useState('');
   const [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const historyGeneration=useRef(0);
+  useEffect(()=>()=>{historyGeneration.current++;},[]);
   useModalScrollLock(Boolean(historyFor));
   const myPersonId = members.find(member => member.userId === user?.id)?.personId;
   const canCreate = Boolean(currentFamily && currentFamily.role !== 'viewer');
@@ -172,7 +174,7 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
       .finally(() => { if (!cancelled) setDetailLoading(false); });
     return () => { cancelled = true; };
   }, [currentFamily?.id, recordId, modelKey, detailMode, refresh]);
-  useEffect(() => { setEditing(null); setDraft(null); setHistoryFor(null); setHistoryInlineOpen(false); setContainerFor(null); setStatusFilter('active'); setActivitySearchInput(''); setActivitySearch(''); setActivityPerson(''); setActivityStatus('active'); setActivityFilterOpen(false); }, [currentFamily?.id, modelKey]);
+  useEffect(() => { setEditing(null); setDraft(null); historyGeneration.current++; setHistoryFor(null); setHistoryInlineOpen(false); setContainerFor(null); setStatusFilter('active'); setActivitySearchInput(''); setActivitySearch(''); setActivityPerson(''); setActivityStatus('active'); setActivityFilterOpen(false); }, [currentFamily?.id, modelKey]);
 
   function newRecord() {
     const next = blank();
@@ -237,14 +239,17 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
     } catch (cause) { setError(message(cause)); } finally { setBusy(false); }
   }
   async function loadHistory(record: DomainRecord, cursor: string | null, append: boolean) {
-    if (!currentFamily) return;
-    setHistoryLoading(true); setHistoryError('');
-    try {
-      const p = new URLSearchParams({ limit: '100' }); if (cursor) p.set('cursor', cursor);
-      const result = await apiRequest<{ items: HistoryItem[]; nextCursor: string | null }>(`${url(currentFamily.id, 'habit', record.id)}/check-ins?${p}`);
-      setHistory(existing => append ? [...existing, ...result.items] : result.items);
+    if(!currentFamily||(append&&historyLoading))return;
+    const generation=++historyGeneration.current;
+    setHistoryLoading(true);setHistoryError('');
+    try{
+      const p=new URLSearchParams({limit:'20'});if(cursor)p.set('cursor',cursor);
+      const result=await apiRequest<{items:HistoryItem[];nextCursor:string|null}>(`${url(currentFamily.id,'habit',record.id)}/check-ins?${p}`);
+      if(generation!==historyGeneration.current)return;
+      setHistory(existing=>append?[...existing,...result.items.filter(item=>!existing.some(old=>old.id===item.id))]:result.items);
       setHistoryCursor(result.nextCursor);
-    } catch (cause) { setHistoryError(message(cause)); } finally { setHistoryLoading(false); }
+    }catch(cause){if(generation===historyGeneration.current){if(isAuthorityError(cause)){setHistory([]);setHistoryCursor(null);}setHistoryError(message(cause));}}
+    finally{if(generation===historyGeneration.current)setHistoryLoading(false);}
   }
   if (householdLoading) return <Card className="p-8 text-sm text-stone-500">正在加载家庭信息…</Card>;
   return <div className="space-y-4">
@@ -323,9 +328,9 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
       </div> : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {visible.map(record => <Card key={record.id} className="space-y-3 p-4">
           <div className="flex items-center gap-2">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-              {record.presentation?.icon ? <RecordIconMark icon={record.presentation.icon} spaceId={currentFamily.id} modelKey={modelKey as IconModel} recordId={record.id} /> : <Icon className="size-4" />}
-            </div>
+            <RecordMark>
+              {record.presentation?.icon ? <RecordIconMark icon={record.presentation.icon} spaceId={currentFamily.id} modelKey={modelKey as IconModel} recordId={record.id} /> : <Icon className="size-5" />}
+            </RecordMark>
             <div className="min-w-0 flex-1">
               <h2 className="break-words font-semibold text-stone-900">{record.name}</h2>
               {record.status ? <span className="mt-1 inline-block rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-600">{statusText[record.status]}</span> : null}
@@ -406,10 +411,10 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
         </>}
       </FormDrawer> : null}
     {historyFor && currentFamily ? <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/45 sm:items-center sm:p-6" role="presentation"
-      onMouseDown={e => { if (e.target === e.currentTarget) setHistoryFor(null); }}>
+      onMouseDown={e => { if (e.target === e.currentTarget) {historyGeneration.current++;setHistoryLoading(false);setHistoryFor(null);} }}>
       <div role="dialog" aria-modal="true" aria-label="打卡历史" className="max-h-[85dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl">
         <div className="flex items-center justify-between"><h2 className="font-semibold">{historyFor.name} · 打卡历史</h2>
-          <Button variant="ghost" size="icon" onClick={() => setHistoryFor(null)} aria-label="关闭"><X className="size-4" /></Button></div>
+          <Button variant="ghost" size="icon" onClick={() => {historyGeneration.current++;setHistoryLoading(false);setHistoryFor(null);}} aria-label="关闭"><X className="size-4" /></Button></div>
         {historyError ? <p role="alert" className="text-sm text-red-600">{historyError}</p> : null}
         {history.map(entry => <div key={entry.id} className="rounded-xl bg-stone-50 p-3 text-sm">{entry.checkedOn ?? entry.checkedOnDate ?? '日期未知'} {entry.recordedByNameSnapshot ? ' · ' + entry.recordedByNameSnapshot : ''}</div>)}
         {!history.length && !historyLoading && !historyError ? <p className="text-sm text-stone-500">暂无打卡记录</p> : null}
