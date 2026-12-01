@@ -559,8 +559,8 @@ export function FootballPage() {
       </>}
     </PageHeader>
     {!managing && !isDetail && <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex min-w-0 flex-1 items-center gap-2"><Tabs label="足球主功能" value={tab} options={[{value:'record',label:'记录'},{value:'stats',label:'统计'}]} onChange={value=>{setTab(value);setSelected(null);}}/><RefreshButton loading={tab==='stats'?statsLoading:loading} disabled={saving||!!matchForm||!!performanceForm||!!quickRef||playerDialog} onRefresh={()=>setRefresh(v=>v+1)}/></div>
-      <div className="flex w-full min-w-0 flex-col gap-2 sm:ml-auto sm:w-auto sm:flex-row sm:items-center">
+      <div className="order-1 min-w-0 flex-1"><Tabs label="足球主功能" value={tab} options={[{value:'record',label:'记录'},{value:'stats',label:'统计'}]} onChange={value=>{setTab(value);setSelected(null);}}/></div><div className="order-2 ml-auto lg:order-3"><RefreshButton loading={tab==='stats'?statsLoading:loading} disabled={saving||!!matchForm||!!performanceForm||!!quickRef||playerDialog} onRefresh={()=>setRefresh(v=>v+1)}/></div>
+      <div className="order-3 flex w-full min-w-0 flex-col gap-2 sm:flex-row sm:items-center lg:order-2 lg:ml-auto lg:w-auto">
         <label className="flex min-w-0 items-center gap-2 whitespace-nowrap text-sm text-stone-600">球员
           <select aria-label="球员" className={input + ' min-w-0 flex-1 sm:w-36 sm:flex-none'} value={personId} onChange={e => selectPerson(e.target.value)}>
             {familyPeople.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
