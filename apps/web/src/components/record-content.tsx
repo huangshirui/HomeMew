@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
+import { RecordEditorModal } from './ui/record-editor-modal';
 import { apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
 
@@ -10,7 +11,8 @@ type Upload={id:string;destination:string;upload:{method:string;url:string;heade
 type FileInfo={id:string;name:string;url:string};
 type Draft={type:Entry['type'];title:string;text:string;file:File|null;entry?:Entry};
 const blank=():Draft=>({type:'text',title:'',text:'',file:null});
-const field='w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm';
+const field='h-10 min-w-0 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100';
+const label='block min-w-0 space-y-1.5 text-sm font-medium text-stone-700';
 const fail=(error:unknown)=>householdErrorMessage(error,'补充内容操作失败，请重试。');
 function signedR2(value:string):string{
   const u=new URL(value);
@@ -64,17 +66,17 @@ export function RecordContent({spaceId,modelKey,recordId,writable}:{spaceId:stri
     if(!res.ok)throw new Error('文件下载失败');const blob=await res.blob();if(g!==generation.current)return;
     const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=entry.value.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }catch(e){if(g===generation.current)setError(fail(e));}finally{if(g===generation.current)setBusy(false);}}
-  function edit(entry:Entry){setDraft({entry,type:entry.type,title:entry.title??'',text:typeof entry.value==='string'?entry.value:'url' in entry.value?entry.value.url:'',file:null});}
-  return <Card className="space-y-3 p-5"><div className="flex items-center justify-between gap-2"><h2 className="font-semibold">补充内容</h2><div className="flex gap-2"><Button disabled={busy||loading} onClick={refresh}>刷新</Button>{writable&&<Button disabled={busy||loading||!!draft||!!error} onClick={()=>setDraft(blank())}>添加</Button>}</div></div>
+  function edit(entry:Entry){setError('');setDraft({entry,type:entry.type,title:entry.title??'',text:typeof entry.value==='string'?entry.value:'url' in entry.value?entry.value.url:'',file:null});}
+  return <Card className="space-y-3 p-5"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">补充内容</h2><div className="flex gap-2"><Button disabled={busy||loading} onClick={refresh}>刷新</Button>{writable&&<Button disabled={busy||loading||!!draft||!!error} onClick={()=>{setError('');setDraft(blank());}}>添加</Button>}</div></div>
     <p className="text-xs text-stone-500">普通文本、链接及附件不加密。证照扫描件、密码等敏感信息请勿放在这里。</p>
-    {error&&<p role="alert" className="text-sm text-amber-800">{error}</p>}
-    {entries.map(entry=><div key={entry.id} className="space-y-2 border-t border-stone-100 pt-3"><div className="flex items-center justify-between gap-2"><p className="min-w-0 break-words font-medium text-sm">{entry.title||(entry.type==='file'&&typeof entry.value!=='string'&&'name'in entry.value?entry.value.name:entry.type==='text'?'文字':'链接')}</p>{writable&&<div className="flex gap-1"><Button disabled={busy||loading||!!draft} onClick={()=>edit(entry)}>编辑</Button><Button disabled={busy||loading||!!draft} onClick={()=>void remove(entry)}>删除</Button></div>}</div>
+    {error&&!draft&&<p role="alert" className="text-sm text-amber-800">{error}</p>}
+    {entries.map(entry=><div key={entry.id} className="space-y-2 border-t border-stone-100 pt-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="min-w-0 break-words font-medium text-sm">{entry.title||(entry.type==='file'&&typeof entry.value!=='string'&&'name'in entry.value?entry.value.name:entry.type==='text'?'文字':'链接')}</p>{writable&&<div className="flex gap-1"><Button disabled={busy||loading||!!draft} onClick={()=>edit(entry)}>编辑</Button><Button disabled={busy||loading||!!draft} onClick={()=>void remove(entry)}>删除</Button></div>}</div>
     {entry.type==='text'&&typeof entry.value==='string'&&<p className="whitespace-pre-wrap break-words text-sm">{entry.value}</p>}
     {entry.type==='link'&&typeof entry.value!=='string'&&'url'in entry.value&&/^https?:\/\//i.test(entry.value.url)&&<a className="break-all text-sm text-emerald-700" href={entry.value.url} target="_blank" rel="noopener noreferrer">{entry.value.url}</a>}
     {entry.type==='file'&&<Button disabled={busy||loading} onClick={()=>void download(entry)}>下载附件</Button>}</div>)}
     {loading&&<p className="text-sm text-stone-500">加载中…</p>}{!loading&&!error&&!entries.length&&<p className="text-sm text-stone-500">暂无补充内容</p>}{cursor&&<Button disabled={loading||busy} onClick={()=>void more()}>加载更多</Button>}
-    {draft&&<form className="space-y-3 border-t border-stone-200 pt-3" onSubmit={save}><label className="block text-sm">类型<select className={field} disabled={!!draft.entry||busy} value={draft.type} onChange={e=>setDraft({...draft,type:e.target.value as Entry['type'],text:'',file:null})}><option value="text">文字</option><option value="link">链接</option><option value="file">文件 / 图片</option></select></label><label className="block text-sm">标题<input className={field} maxLength={160} value={draft.title} disabled={busy} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
-    {draft.type==='file'?<label className="block text-sm">文件<input className={field} type="file" disabled={busy} onChange={e=>setDraft({...draft,file:e.target.files?.[0]??null})}/></label>:<label className="block text-sm">{draft.type==='link'?'链接地址':'内容'}<textarea className={field} maxLength={draft.type==='link'?2048:20000} disabled={busy} value={draft.text} onChange={e=>setDraft({...draft,text:e.target.value})}/></label>}
-    <div className="flex justify-end gap-2"><Button disabled={busy} onClick={()=>setDraft(null)}>取消</Button><Button type="submit" variant="primary" disabled={busy||loading}>{busy?'保存中…':'保存'}</Button></div></form>}
+    {draft&&<RecordEditorModal title={draft.entry?'编辑补充内容':'添加补充内容'} busy={busy} onClose={()=>{setDraft(null);setError('');}} onSubmit={save} error={error} submitDisabled={loading||!writable}><label className={label}>类型<select className={field} disabled={!!draft.entry||busy} value={draft.type} onChange={e=>setDraft({...draft,type:e.target.value as Entry['type'],text:'',file:null})}><option value="text">文字</option><option value="link">链接</option><option value="file">文件 / 图片</option></select></label><label className={label}>标题<input className={field} maxLength={160} value={draft.title} disabled={busy} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
+    {draft.type==='file'?<label className={label}>文件<input className={field+' py-2'} type="file" disabled={busy} onChange={e=>setDraft({...draft,file:e.target.files?.[0]??null})}/></label>:<label className={label}>{draft.type==='link'?'链接地址':'内容'}<textarea className="min-h-20 w-full rounded-xl border border-stone-200 p-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" maxLength={draft.type==='link'?2048:20000} disabled={busy} value={draft.text} onChange={e=>setDraft({...draft,text:e.target.value})}/></label>}
+    </RecordEditorModal>}
   </Card>;
 }

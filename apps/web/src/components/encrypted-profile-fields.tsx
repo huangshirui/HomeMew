@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
+import { RecordEditorModal } from './ui/record-editor-modal';
 import { apiRequest } from '../lib/api-client';
 import { useSpaceCrypto } from '../lib/space-crypto';
 
@@ -9,7 +10,8 @@ type Encryption={format:string;keyVersion:number;transferSize:number;transferCon
 type Upload={id:string;fileId:string;destination:string;encryption:Encryption;upload:{method:string;url:string;headers:Record<string,string>}};
 type Download={id:string;name:string;size:number;contentType:string;url:string;encryption:Encryption};
 const fileIdPattern=/^fil_[a-f0-9]{32}$/u;
-const inputClass='w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm';
+const inputClass='h-10 min-w-0 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100';
+const labelClass='block min-w-0 space-y-1.5 text-sm font-medium text-stone-700';
 function r2Url(value:string){
   const url=new URL(value);
   if(url.protocol!=='https:'||url.port||url.username||url.password||url.hash||!(/^[0-9a-f]{32}\.r2\.cloudflarestorage\.com$/u.test(url.hostname)))throw new Error('无效的签名文件地址');
@@ -22,6 +24,7 @@ const post=(value:unknown):RequestInit=>({method:'POST',body:JSON.stringify(valu
 export function EncryptedProfileFields({spaceId,modelKey,recordId,version,ciphertext,documentIds,writable,onChanged}:{spaceId:string;modelKey:EncryptedProfileModel;recordId:string;version:number;ciphertext:unknown;documentIds:unknown;writable:boolean;onChanged:()=>void}){
   const crypto=useSpaceCrypto(spaceId,modelKey);
   const [password,setPassword]=useState(''),[text,setText]=useState(''),[revealed,setRevealed]=useState(false),[editing,setEditing]=useState(false),[file,setFile]=useState<File|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const [unlockOpen,setUnlockOpen]=useState(false),[uploadOpen,setUploadOpen]=useState(false);
   const fieldKey=modelKey==='credential_profile'?'credentialNumber':'password';
   const fieldLabel=modelKey==='credential_profile'?'证照编号':'账号密码';
   const docIds=Array.isArray(documentIds)?documentIds.filter((id):id is string=>typeof id==='string'&&fileIdPattern.test(id)):[];
@@ -29,11 +32,13 @@ export function EncryptedProfileFields({spaceId,modelKey,recordId,version,cipher
   const recordPath=root+'/records/'+encodeURIComponent(recordId);
   const context={spaceId,modelKey,recordId,fieldKey};
   const active=(g:number)=>g===crypto.generation.current;
-  function clearPlain(){setPassword('');setText('');setRevealed(false);setEditing(false);setFile(null);setBusy(false);}
+  function clearPlain(){setPassword('');setText('');setRevealed(false);setEditing(false);setFile(null);setBusy(false);setUnlockOpen(false);setUploadOpen(false);}
   function lock(){crypto.lock();clearPlain();setError('');}
-  useEffect(()=>{setPassword('');setText('');setRevealed(false);setEditing(false);setFile(null);setBusy(false);},[crypto.lockEpoch]);
+  // unlock() itself advances the generation; keep its dialog open for retry.
+  // A real lock (including visibility/idle) closes all sensitive editors.
+  useEffect(()=>{setPassword('');setText('');setRevealed(false);setEditing(false);setFile(null);setBusy(false);setUploadOpen(false);if(!crypto.unlocking)setUnlockOpen(false);},[crypto.lockEpoch]);
   async function unlock(e:FormEvent){e.preventDefault();if(crypto.unlocking||!password)return;const p=password;setPassword('');setError('');
-    try{await crypto.unlock(p);}
+    try{await crypto.unlock(p);setUnlockOpen(false);}
     catch{setError('无法解锁。请检查空间是否已在 LifeSpace 账户中心启用加密、密码及当前权限。');}
   }
   async function reveal(){if(!crypto.unlocked||busy||typeof ciphertext!=='string')return;const g=crypto.generation.current;setBusy(true);setError('');
@@ -99,15 +104,17 @@ export function EncryptedProfileFields({spaceId,modelKey,recordId,version,cipher
     if(!crypto.unlocked||!writable||busy||!window.confirm('从档案移除此文件关联？不会直接删除底层文件。'))return;const g=crypto.generation.current;setBusy(true);setError('');
     try{await patchEncrypted({documents:docIds.filter(v=>v!==id)},g);}catch{if(active(g))setError('移除关联失败，请刷新后重试。');}finally{if(active(g))setBusy(false);}
   }
-  return <Card className="space-y-3 p-5"><div className="flex justify-between gap-2"><h2 className="font-semibold">加密档案</h2>{crypto.unlocked||crypto.unlocking?<Button onClick={lock}>锁定</Button>:null}</div>
+  return <Card className="space-y-3 p-5"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">加密档案</h2>{crypto.unlocked||crypto.unlocking?<Button onClick={lock}>锁定</Button>:null}</div>
     <p className="text-xs text-stone-500">使用家庭 Space 密码在本机解密。闲置 5 分钟、页面隐藏或离开本页时锁定。密码及明文不会提交服务器。</p>
-    {error&&<p role="alert" className="text-sm text-amber-800">{error}</p>}
-    {!crypto.unlocked?<form className="flex flex-wrap items-end gap-2" onSubmit={unlock}><label className="flex-1 text-sm">空间密码<input className={inputClass} type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)} disabled={crypto.unlocking}/></label><Button type="submit" disabled={!password||crypto.unlocking}>{crypto.unlocking?'解锁中…':'解锁'}</Button></form>:<>
-      <div className="space-y-2 border-t border-stone-100 pt-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm">{fieldLabel}：{typeof ciphertext==='string'?'已加密':'未设置'}</p><div className="flex flex-wrap gap-2">{typeof ciphertext==='string'&&!editing&&<Button disabled={busy} onClick={()=>{if(revealed){setText('');setRevealed(false);}else void reveal();}}>{revealed?'隐藏':'查看'}</Button>}{writable&&!editing&&<Button disabled={busy} onClick={()=>{setText('');setRevealed(false);setEditing(true);}}>设置</Button>}{writable&&typeof ciphertext==='string'&&!editing&&<Button disabled={busy} onClick={()=>void clearText()}>清除</Button>}</div></div>
+    {error&&!editing&&!unlockOpen&&!uploadOpen&&<p role="alert" className="text-sm text-amber-800">{error}</p>}
+    {!crypto.unlocked?<><Button variant="secondary" disabled={crypto.unlocking} onClick={()=>{setError('');setPassword('');setUnlockOpen(true);}}>解锁档案</Button>
+      {unlockOpen&&<RecordEditorModal title="解锁加密档案" busy={crypto.unlocking} onClose={()=>{setPassword('');setError('');setUnlockOpen(false);}} onSubmit={unlock} error={error} submitLabel="解锁" submitDisabled={!password}><label className={labelClass}>空间密码<input className={inputClass} type="password" autoComplete="off" value={password} onChange={e=>setPassword(e.target.value)}/></label></RecordEditorModal>}</>:<>
+      <div className="space-y-2 border-t border-stone-100 pt-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm">{fieldLabel}：{typeof ciphertext==='string'?'已加密':'未设置'}</p><div className="flex flex-wrap gap-2">{typeof ciphertext==='string'&&!editing&&<Button disabled={busy} onClick={()=>{if(revealed){setText('');setRevealed(false);}else void reveal();}}>{revealed?'隐藏':'查看'}</Button>}{writable&&!editing&&<Button disabled={busy} onClick={()=>{setText('');setRevealed(false);setError('');setEditing(true);}}>设置</Button>}{writable&&typeof ciphertext==='string'&&!editing&&<Button disabled={busy} onClick={()=>void clearText()}>清除</Button>}</div></div>
       {revealed&&!editing&&<p className="whitespace-pre-wrap break-all text-sm">{text}</p>}
-      {editing&&<form className="space-y-2" onSubmit={saveText}><label className="block text-sm">{fieldLabel}<input className={inputClass} type={fieldKey==='password'?'password':'text'} autoComplete="off" value={text} onChange={e=>setText(e.target.value)} disabled={busy}/></label><div className="flex gap-2"><Button disabled={busy} onClick={()=>{setText('');setEditing(false);}}>取消</Button><Button type="submit" variant="primary" disabled={busy||!text}>加密保存</Button></div></form>}</div>
-      {modelKey==='credential_profile'&&<div className="space-y-3 border-t border-stone-100 pt-3"><p className="font-medium text-sm">加密证照扫描件 · {docIds.length} 份</p>{docIds.map((id,index)=><div key={id} className="flex items-center justify-between gap-2 text-sm"><span>扫描件 {index+1}</span><div className="flex gap-2"><Button disabled={busy||editing} onClick={()=>void downloadFile(id)}>解密下载</Button>{writable&&<Button disabled={busy||editing} onClick={()=>void detachFile(id)}>移除</Button>}</div></div>)}
-      {writable&&<form className="space-y-2" onSubmit={addFile}><input className={inputClass} type="file" disabled={busy||editing} onChange={e=>setFile(e.target.files?.[0]??null)}/><Button type="submit" disabled={busy||editing||!file||docIds.length>=100}>加密上传</Button></form>}</div>}
+      {editing&&<RecordEditorModal title={'设置'+fieldLabel} busy={busy} onClose={()=>{setText('');setError('');setEditing(false);}} onSubmit={saveText} error={error} submitLabel="加密保存" submitDisabled={!text||!writable}><label className={labelClass}>{fieldLabel}<input className={inputClass} type={fieldKey==='password'?'password':'text'} autoComplete="off" value={text} onChange={e=>setText(e.target.value)}/></label></RecordEditorModal>}</div>
+      {modelKey==='credential_profile'&&<div className="space-y-3 border-t border-stone-100 pt-3"><p className="font-medium text-sm">加密证照扫描件 · {docIds.length} 份</p>{docIds.map((id,index)=><div key={id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>扫描件 {index+1}</span><div className="flex gap-2"><Button disabled={busy||editing} onClick={()=>void downloadFile(id)}>解密下载</Button>{writable&&<Button disabled={busy||editing} onClick={()=>void detachFile(id)}>移除</Button>}</div></div>)}
+      {writable&&<Button disabled={busy||editing||docIds.length>=100} onClick={()=>{setError('');setFile(null);setUploadOpen(true);}}>添加扫描件</Button>}
+      {uploadOpen&&<RecordEditorModal title="添加加密扫描件" busy={busy} onClose={()=>{setFile(null);setError('');setUploadOpen(false);}} onSubmit={addFile} error={error} submitLabel="加密上传" submitDisabled={!file||!writable||docIds.length>=100}><label className={labelClass}>扫描件<input className={inputClass+' py-2'} type="file" onChange={e=>setFile(e.target.files?.[0]??null)}/></label><p className="text-xs text-stone-500">文件将在本机加密后上传。</p></RecordEditorModal>}</div>}
     </>}
   </Card>;
 }
