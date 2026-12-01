@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from './ui/button';
 import { Eye, EyeOff, Lock, LockOpen, Download } from 'lucide-react';
 import { RecordEditorModal } from './ui/record-editor-modal';
@@ -45,7 +45,9 @@ export function EncryptedProfileFields({spaceId,modelKey,recordId,ciphertext,doc
   const docIds=Array.isArray(documentIds)?documentIds.filter((id):id is string=>typeof id==='string'&&fileIdPattern.test(id)):[];
   const root='/api/lifespace/core/v1/spaces/'+encodeURIComponent(spaceId)+'/models/'+modelKey;
   const recordPath=root+'/records/'+encodeURIComponent(recordId??'');
-  const active=(g:number)=>g===crypto.generation.current;
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const active=(g:number)=>mounted.current&&g===crypto.generation.current;
   useEffect(()=>{setPassword('');setText('');setRevealed(false);setBusy(false);if(!crypto.unlocking)setUnlockOpen(false);},[crypto.lockEpoch]);
   useEffect(()=>{setText('');setRevealed(false);},[recordId,ciphertext]);
   async function unlock(e:FormEvent){e.preventDefault();if(crypto.unlocking||!password)return;const p=password;setPassword('');setError('');
