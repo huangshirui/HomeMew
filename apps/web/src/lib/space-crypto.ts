@@ -24,10 +24,10 @@ async function loadSdk():Promise<BrowserCryptoSdk>{
 export function useSpaceCrypto(spaceId:string,modelKey:string){
   const sdk=useRef<BrowserCryptoSdk|null>(null);
   const generation=useRef(0),lastUse=useRef(0);
-  const [unlocked,setUnlocked]=useState(false),[unlocking,setUnlocking]=useState(false);
+  const [unlocked,setUnlocked]=useState(false),[unlocking,setUnlocking]=useState(false),[lockEpoch,setLockEpoch]=useState(0);
   const lock=useCallback(()=>{
     generation.current++;sdk.current?.lockAll();sdk.current=null;lastUse.current=0;
-    setUnlocked(false);setUnlocking(false);
+    setUnlocked(false);setUnlocking(false);setLockEpoch(v=>v+1);
   },[]);
   const touch=useCallback(()=>{if(sdk.current&&lastUse.current)lastUse.current=Date.now();},[]);
   const current=useCallback(()=>{
@@ -61,5 +61,5 @@ export function useSpaceCrypto(spaceId:string,modelKey:string){
     document.addEventListener('visibilitychange',hidden);
     return()=>{window.clearInterval(timer);window.removeEventListener('pagehide',lock);window.removeEventListener('pointerdown',activity);window.removeEventListener('keydown',activity);document.removeEventListener('visibilitychange',hidden);lock();};
   },[spaceId,modelKey,lock,touch]);
-  return {unlocked,unlocking,unlock,lock,current,generation};
+  return {unlocked,unlocking,unlock,lock,current,generation,lockEpoch};
 }
