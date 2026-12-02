@@ -1,3 +1,4 @@
+import { RecordDetailSkeleton } from '../components/ui/record-detail-skeleton';
 import { controlClass } from '../components/ui/form-control';
 import { ListState } from '../components/ui/list-state';
 import { RecordRow, RecordHeading, PropertyRow } from '../components/ui/record-presentation';
@@ -29,7 +30,7 @@ import { ApiError, apiRequest } from '../lib/api-client';
 import { queryModelRecords, type CanonicalQuery, type CanonicalQueryPage, type CanonicalQueryFilter } from '../lib/canonical-query';
 import { householdErrorMessage } from '../lib/user-facing-error';
 
-type Model = 'managed_thing' | 'thing_type' | 'device_profile' | 'credential_profile' | 'online_account_profile' | 'maintenance_plan' | 'task';
+type Model = 'managed_thing' | 'thing_type' | 'device_profile' | 'credential_profile' | 'online_account_profile' | 'task_plan' | 'task';
 type Row = { id: string; version: number; name?: string; description?: string | null; typeRef?: string | null; thingRef?: string; status?: string; profileModelKey?: string | null; ownerPersonIds?: string[]; expiresOn?: string | null; presentation?: {icon:RecordIcon|null}; [key: string]: unknown };
 type Field = { key: string; label: string; type?: 'date' | 'text' | 'boolean' | 'textarea'; required?: boolean; max?: number };
 type ProfileModel = 'device_profile' | 'credential_profile' | 'online_account_profile';
@@ -41,7 +42,7 @@ const profiles: Record<ProfileModel,{label:string;fields:Field[]}> = {
 function profileModel(value: unknown): ProfileModel | null { return typeof value === 'string' && Object.hasOwn(profiles,value) ? value as ProfileModel : null; }
 const statuses: Record<string,string> = {active:'使用中',inactive:'停用',lost:'遗失',disposed:'已处置',retired:'已退役',paused:'暂停'};
 const thingFields: Field[] = [{key:'name',label:'物品名称',required:true,max:150},{key:'description',label:'描述',type:'textarea',max:5000},{key:'expiresOn',label:'到期日期',type:'date'}];
-const planFields: Field[] = [{key:'name',label:'维护名称',required:true,max:100},{key:'description',label:'维护说明',type:'textarea',max:5000},{key:'firstDueDate',label:'首次执行日期',type:'date'},{key:'endDate',label:'结束日期',type:'date'}];
+const planFields: Field[] = [{key:'name',label:'维护名称',required:true,max:100},{key:'description',label:'维护说明',type:'textarea',max:5000},{key:'firstDueDate',label:'首次执行日期',type:'date',required:true},{key:'endDate',label:'结束日期',type:'date'}];
 const typeFields: Field[] = [{key:'name',label:'类型名称',required:true,max:100},{key:'description',label:'类型说明',type:'textarea',max:2000}];
 const taskFields: Field[] = [{key:'name',label:'任务名称',required:true,max:100},{key:'description',label:'维护说明',type:'textarea',max:5000},{key:'dueDate',label:'截止日期',type:'date'}];
 const input = controlClass;
@@ -65,7 +66,7 @@ function draftFor(model:Model, fields:Field[], row?:Row, extra:Record<string,unk
 function fieldsFor(model:Model):Field[] {
   if(model==='managed_thing')return thingFields;
   if(model==='thing_type')return typeFields;
-  if(model==='maintenance_plan')return planFields;
+  if(model==='task_plan')return planFields;
   if(model==='task')return taskFields;
   return profiles[model].fields;
 }
@@ -157,27 +158,31 @@ function InventoryScreen({recordId,visible,externalRevision,onChanged,onOpenDeta
   useEffect(()=>{setTypes([]);},[space]);
   useEffect(()=>{
     if(!visible)return;let live=true;setLoading(true);setError('');setSectionError('');
-    if(!space){setLoading(false);setLoaded(true);return;}
+    if(!space){setLoading(false);if(!householdLoading)setLoaded(true);return;}
     async function load(){
       if(!space)return;
       try{
-        const ts=await all(space,'thing_type',{sort:[{field:'name',direction:'asc'}]});
-        if(!live)return;setTypes(ts);
-        if(!recordId)return;
-        const item=await apiRequest<Row>(path(space,'managed_thing',recordId));if(!live)return;setThing(item);
+        const [ts,item]=await Promise.all([
+          all(space,'thing_type',{sort:[{field:'name',direction:'asc'}]}),
+          recordId?apiRequest<Row>(path(space,'managed_thing',recordId)):Promise.resolve(null),
+        ]);
+        if(!live)return;
+        if(!recordId||!item){setTypes(ts);return;}
         const key=profileModel(ts.find(t=>t.id===item.typeRef)?.profileModelKey);
         const pr=await (key?all(space,key,{filter:relation('thingRef',recordId)}):Promise.resolve([])).then(value=>({status:'fulfilled' as const,value}),()=>({status:'rejected' as const}));
         if(!live)return;
+        // Publish the initial detail only after its associated profile read settles.
+        setTypes(ts);setThing(item);
         if(pr.status==='fulfilled')setProfile(pr.value);
         if(pr.status==='rejected'){setProfile([]);setSectionError('专属档案读取失败，暂时禁止修改，请刷新后重试。');}
         if(pr.status==='fulfilled'&&pr.value.length>1)setSectionError('发现多条专属档案，请先核对数据；暂时禁止修改。');
       }catch(cause){if(live){setError(message(cause));if(cause instanceof ApiError&&[401,403,404].includes(cause.status??0)){if(recordId)onChanged();setThing(null);setProfile([]);setTypes([]);crypto.lock();}}}finally{if(live){setLoaded(true);setLoading(false);}}
     }void load();return()=>{live=false;};
-  },[space,recordId,typeMode,revision,externalRevision,visible]);
+  },[space,recordId,typeMode,revision,externalRevision,visible,householdLoading]);
   const update=(k:string,v:unknown)=>setDraft(d=>d?{...d,data:{...d.data,[k]:v}}:null);
   const plansVisited=visited.includes('plans'),tasksVisited=visited.includes('tasks');
   useEffect(()=>{if(!space||!recordId||!plansVisited)return;let live=true;setPlanLoading(true);setPlanError('');
-    all(space,'maintenance_plan',{filter:relation('thingRef',recordId),sort:[{field:'name',direction:'asc'}]}).then(v=>{if(live)setPlans(v);},e=>{if(live)setPlanError(message(e));}).finally(()=>{if(live)setPlanLoading(false);});return()=>{live=false;};
+    all(space,'task_plan',{filter:{field:'subject',op:'contains',value:{kind:'record',modelKey:'managed_thing',recordId}},sort:[{field:'name',direction:'asc'}]}).then(v=>{if(live)setPlans(v);},e=>{if(live){if(e instanceof ApiError&&[401,403,404].includes(e.status??0))setPlans([]);setPlanError(message(e));}}).finally(()=>{if(live)setPlanLoading(false);});return()=>{live=false;};
   },[space,recordId,plansVisited,planRevision]);
   useEffect(()=>{if(!space||!recordId||!tasksVisited)return;let live=true;setTasksLoading(true);setTaskError('');
     all(space,'task',{filter:{field:'subject',op:'contains',value:{kind:'record',modelKey:'managed_thing',recordId}},sort:[{field:'dueDate',direction:'asc'}]}).then(v=>{if(live)setTasks(v);},e=>{if(live)setTaskError(message(e));}).finally(()=>{if(live)setTasksLoading(false);});return()=>{live=false;};
@@ -245,7 +250,7 @@ function InventoryScreen({recordId,visible,externalRevision,onChanged,onOpenDeta
     if(!recordId)navigate('/inventory/'+encodeURIComponent(item.id));
   }
   function openType(row?:Row){setFormError('');setDraft(draftFor('thing_type',typeFields,row,{profileModelKey:row?.profileModelKey??null,status:row?.status??'active'}));}
-  function openPlan(row?:Row){if(!thing)return;setFormError('');setDraft(draftFor('maintenance_plan',planFields,row,{...(!row?{thingRef:thing.id}:{}),status:row?.status??'active',assigneePersonIds:row?.assigneePersonIds??[],recurrence:row?.recurrence??null}));}
+  function openPlan(row?:Row){if(!thing)return;setFormError('');setDraft(draftFor('task_plan',planFields,row,{...(!row?{subject:{kind:'record',modelKey:'managed_thing',recordId:thing.id}}:{}),status:row?.status??'active',assigneePersonIds:row?.assigneePersonIds??[],recurrence:row?.recurrence??null}));}
   async function save(event:FormEvent){
     event.preventDefault();if(!space||!draft||!canEdit||uncertain)return;setBusy(true);setFormError('');
     try{
@@ -253,9 +258,10 @@ function InventoryScreen({recordId,visible,externalRevision,onChanged,onOpenDeta
       const data=cleanFields(draft);
       // V2: ThingType.key no longer exists. Preserve the Profile mapping of an existing type.
       if(draft.model==='thing_type'&&draft.row)delete data.profileModelKey;
-      if(draft.model==='maintenance_plan'){
-        validateRule((data.recurrence??null) as Rule|null);
-        if(data.recurrence&&!data.firstDueDate)throw new Error('重复计划必须设置首次执行日期');
+      if(draft.model==='task_plan'){
+        if(!data.recurrence)throw new Error('请选择重复方式；单次维护请新增任务。');
+        validateRule(data.recurrence as Rule);
+        if(!data.firstDueDate)throw new Error('请设置首次执行日期');
         if(typeof data.endDate==='string'&&typeof data.firstDueDate==='string'&&data.endDate<data.firstDueDate)throw new Error('结束日期不能早于首次执行日期');
       }
       if(profileModel(draft.model)&&!draft.row){
@@ -266,7 +272,7 @@ function InventoryScreen({recordId,visible,externalRevision,onChanged,onOpenDeta
       const result=await apiRequest<Row>(path(space,draft.model,draft.row?.id),{method:draft.row?'PATCH':'POST',body:JSON.stringify({...data,...presentation,...(draft.row?{version:draft.row.version}:{})})});
       if(!liveRef.current)return;setDraft(null);toast('已保存');
       if(draft.model==='thing_type'){setTypes(old=>[...old.filter(t=>t.id!==result.id),result].sort((a,b)=>(a.name??'').localeCompare(b.name??'')));onChanged();}
-      if(draft.model==='maintenance_plan'){setPlans(old=>[...old.filter(t=>t.id!==result.id),result]);refreshRelated();}
+      if(draft.model==='task_plan'){setPlans(old=>[...old.filter(t=>t.id!==result.id),result]);refreshRelated();}
       if(draft.model==='task')setTasks(old=>[...old,result]);
     }catch(cause){if(liveRef.current)setFormError(message(cause));}finally{if(liveRef.current)setBusy(false);}
   }
@@ -277,9 +283,9 @@ function InventoryScreen({recordId,visible,externalRevision,onChanged,onOpenDeta
     try{await apiRequest(path(space,'task',task.id)+'/actions/'+action,{method:'POST',body:JSON.stringify({version:task.version})});if(liveRef.current){refreshRelated();toast('状态已更新');}}
     catch(cause){setTaskError(message(cause));}finally{setTaskBusy(false);}
   }
-  async function setLifecycle(model:'managed_thing'|'thing_type'|'maintenance_plan',row:Row,status:string){
-    if(!space||!canEdit||draft||row.status===status||(model==='maintenance_plan'&&(planLoading||!!planError)))return;
-    if(!window.confirm('将“'+(row.name??'')+'”设为'+(statuses[status]??status)+'？'+(model==='maintenance_plan'?'已有任务按平台周期规则保留或处理。':'不会删除关联记录。')))return;
+  async function setLifecycle(model:'managed_thing'|'thing_type'|'task_plan',row:Row,status:string){
+    if(!space||!canEdit||draft||row.status===status||(model==='task_plan'&&(planLoading||!!planError)))return;
+    if(!window.confirm('将“'+(row.name??'')+'”设为'+(statuses[status]??status)+'？'+(model==='task_plan'?'已有任务按平台周期规则保留或处理。':'不会删除关联记录。')))return;
     setBusy(true);try{const saved=await apiRequest<Row>(path(space,model,row.id),{method:'PATCH',body:JSON.stringify({status,version:row.version})});if(!liveRef.current)return;if(model==='managed_thing'){setThing(saved);onChanged();}else if(model==='thing_type'){setTypes(old=>old.map(t=>t.id===saved.id?saved:t));onChanged();}else{setPlans(old=>old.map(t=>t.id===saved.id?saved:t));refreshRelated();}toast('状态已更新');}catch(e){toast(message(e),'error');}finally{setBusy(false);}
   }
   const people=(key:string)=>draft&&<fieldset className="space-y-2"><legend className="text-sm font-medium text-stone-700">{key==='ownerPersonIds'?'所有人':'执行人'}</legend><div className="grid grid-cols-2 gap-2">{members.filter(m=>m.personId).map(m=>{const id=m.personId!;const ids=Array.isArray(draft.data[key])?draft.data[key] as string[]:[];return <label key={id} className="flex min-w-0 items-center gap-2 rounded-xl bg-stone-50 p-2 text-sm"><input type="checkbox" checked={ids.includes(id)} onChange={e=>update(key,e.target.checked?[...ids,id]:ids.filter(x=>x!==id))}/>{m.displayName||'家庭成员'}</label>;})}</div></fieldset>;
@@ -304,7 +310,7 @@ function InventoryScreen({recordId,visible,externalRevision,onChanged,onOpenDeta
       <Select label="有效期" value={expiry} onChange={v=>setExpiry(v as ExpiryMode)} options={[{value:'all',label:'全部有效期'},{value:'expired',label:'已到期'},{value:'soon',label:'30 天内到期'}]}/>
       {filtersActive&&<button type="button" className="w-fit text-xs text-emerald-700 hover:underline" onClick={clearFilters}>清除筛选</button>}
     </FilterPanel>}
-    {householdLoading||((recordId||typeMode)&&loading&&!loaded)?<Card className="space-y-4 p-5 animate-pulse" aria-label="正在加载物品"><div className="h-7 w-1/3 rounded bg-stone-100"/><div className="h-4 w-1/2 rounded bg-stone-100"/><div className="h-20 rounded bg-stone-100"/></Card>:!space?<Card className="p-5">请先选择家庭。</Card>:error?<Card className="space-y-2 p-5 text-sm"><p role="alert">{error}</p><p className="text-stone-500">请确认当前环境已发布物品模型，且 HomeMew 有访问权限。</p><Button onClick={refresh}>重试</Button></Card>:null}
+    {recordId&&!loaded&&!thing?<RecordDetailSkeleton label="物品详情" properties={3} tabs={3} content/>:!recordId&&(householdLoading||typeMode&&loading&&!loaded)?<ListState loading error="" retry={refresh} label="物品类型"/>:!space?<Card className="p-5">请先选择家庭。</Card>:error?<Card className="space-y-2 p-5 text-sm"><p role="alert">{error}</p><p className="text-stone-500">请确认当前环境已发布物品模型，且 HomeMew 有访问权限。</p><Button onClick={refresh}>重试</Button></Card>:null}
     {space&&!error&&!recordId&&!typeMode&&<>
       {(reminders?.expired||reminders?.soon||expiry!=='all')&&<div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {(reminders?.expired||expiry==='expired')&&<button type="button" aria-pressed={expiry==='expired'&&statusFilter==='active'} onClick={()=>toggleExpiry('expired')} className={'inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-red-700 '+(expiry==='expired'&&statusFilter==='active'?'bg-red-50 font-semibold':'hover:bg-red-50')}><CircleAlert className="size-3.5"/>已到期</button>}
@@ -316,24 +322,24 @@ function InventoryScreen({recordId,visible,externalRevision,onChanged,onOpenDeta
       {list.loading&&list.loaded&&<p className="text-center text-xs text-stone-500">正在刷新…</p>}
       <CursorListFooter loaded={list.loaded&&!list.error&&(rows.length>0||list.cursor!==null)} hasMore={list.cursor!==null} loading={list.more} error={list.moreError} enabled={visible&&!list.loading&&!busy&&!draft} onMore={()=>void list.loadMore()} endLabel="已显示全部物品"/></>}
     {space&&loaded&&!error&&!recordId&&typeMode&&<Card className="divide-y divide-stone-100">{types.map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-2 p-4"><div className="min-w-0 flex-1"><p className="break-words font-medium"><RecordIconMark icon={t.presentation?.icon} spaceId={space} modelKey="thing_type" recordId={t.id} className="mr-1"/>{t.name}</p><p className="text-xs text-stone-500">{profileModel(t.profileModelKey)?profiles[profileModel(t.profileModelKey)!].label:'通用物品'} · {statuses[t.status??'']}</p></div>{writable&&<div className="flex flex-wrap gap-2"><Button disabled={!canEdit||!!draft} onClick={()=>openType(t)}>编辑</Button><Button disabled={!canEdit||!!draft} onClick={()=>void setLifecycle('thing_type',t,t.status==='active'?'inactive':'active')}>{t.status==='active'?'停用':'启用'}</Button></div>}</div>)}{!loading&&!types.length&&<p className="p-5 text-sm text-stone-500">尚无物品类型，请新增。</p>}</Card>}
-    {recordId&&thing&&<>
+    {recordId&&loaded&&thing&&<>
       <Card className="p-5"><RecordHeading icon={space&&thing.presentation?.icon?<RecordIconMark icon={thing.presentation.icon} spaceId={space} modelKey="managed_thing" recordId={thing.id} className="text-3xl"/>:<Package className="size-6"/>} title={thing.name} meta={<>{thing.typeRef?(selectedType?.name??'类型不可用'):'未分类'} · {statuses[thing.status??'']}</>} actions={writable?<><Button variant="primary" disabled={!canEdit||!!draft||!!sectionError} onClick={()=>openThing(thing)}>编辑</Button><RecordActionMenu disabled={!canEdit||!!draft} actions={[{key:'lifecycle',label:thing.status==='retired'?'恢复使用':'退役',run:()=>void setLifecycle('managed_thing',thing,thing.status==='retired'?'active':'retired')}]}/></>:undefined}/></Card>
       <div className="flex items-center gap-3"><div className="min-w-0 flex-1"><Tabs label="物品详情" value={tab} options={[{value:'overview',label:'概览'},{value:'plans',label:'维护计划'},{value:'tasks',label:'任务'}]} onChange={switchTab}/></div><RefreshButton loading={loading||list.loading||list.more||planLoading||tasksLoading} disabled={busy||taskBusy||!!draft} onRefresh={refresh}/></div>
       <div role="tabpanel" hidden={tab!=='overview'} className="space-y-4">
       <Card className="space-y-4 p-5"><h2 className="font-semibold">基本信息</h2><div className="space-y-3"><PropertyRow label="所有人">{thing.ownerPersonIds?.map(id=>members.find(m=>m.personId===id)?.displayName??'成员不可用').join('、')||'未设置'}</PropertyRow><PropertyRow label="到期日期">{thing.expiresOn||'未设置'} <ExpiryMark date={thing.expiresOn} today={today}/></PropertyRow><PropertyRow label="描述">{thing.description||'未设置'}</PropertyRow></div>
       {sectionError&&<p role="alert" className="text-sm text-amber-800">{sectionError}</p>}
-      {selectedProfile&&<div className="space-y-3 border-t border-stone-100 pt-4">{space&&(selectedProfile==='credential_profile'||selectedProfile==='online_account_profile')?<EncryptedProfileFields key={space+':'+thing.id+':'+selectedProfile+':'+tab+':'+(profile[0]?.version??0)} spaceId={space} modelKey={selectedProfile} recordId={profile[0]?.id} ciphertext={profile[0]?.[selectedProfile==='credential_profile'?'credentialNumber':'password']} documentIds={profile[0]?.documents} heading={profiles[selectedProfile].label}>{profiles[selectedProfile].fields.map(f=><PropertyRow key={f.key} label={f.label}>{f.type==='boolean'?(profile[0]?.[f.key]===true?'是':profile[0]?.[f.key]===false?'否':'未设置'):value(profile[0],f.key)||'未设置'}</PropertyRow>)}</EncryptedProfileFields>:<><h2 className="font-semibold">{profiles[selectedProfile].label}</h2>{profiles[selectedProfile].fields.map(f=><PropertyRow key={f.key} label={f.label}>{f.type==='boolean'?(profile[0]?.[f.key]===true?'是':profile[0]?.[f.key]===false?'否':'未设置'):value(profile[0],f.key)||'未设置'}</PropertyRow>)}</>}</div>}
+      {selectedProfile&&!sectionError&&<div className="space-y-3 border-t border-stone-100 pt-4">{space&&(selectedProfile==='credential_profile'||selectedProfile==='online_account_profile')?<EncryptedProfileFields key={space+':'+thing.id+':'+selectedProfile+':'+tab+':'+(profile[0]?.version??0)} spaceId={space} modelKey={selectedProfile} recordId={profile[0]?.id} ciphertext={profile[0]?.[selectedProfile==='credential_profile'?'credentialNumber':'password']} documentIds={profile[0]?.documents} heading={profiles[selectedProfile].label}>{profiles[selectedProfile].fields.map(f=><PropertyRow key={f.key} label={f.label}>{f.type==='boolean'?(profile[0]?.[f.key]===true?'是':profile[0]?.[f.key]===false?'否':'未设置'):value(profile[0],f.key)||'未设置'}</PropertyRow>)}</EncryptedProfileFields>:<><h2 className="font-semibold">{profiles[selectedProfile].label}</h2>{profiles[selectedProfile].fields.map(f=><PropertyRow key={f.key} label={f.label}>{f.type==='boolean'?(profile[0]?.[f.key]===true?'是':profile[0]?.[f.key]===false?'否':'未设置'):value(profile[0],f.key)||'未设置'}</PropertyRow>)}</>}</div>}
       </Card>
       {space&&<RecordContent key={space+':'+thing.id} spaceId={space} modelKey="managed_thing" recordId={thing.id} writable={writable&&!busy&&!draft&&!taskBusy} />}
       </div>
       {plansVisited&&<div role="tabpanel" hidden={tab!=='plans'}>
-      <Card className="space-y-3 p-5"><div className="flex justify-between"><h2 className="font-semibold">维护计划</h2>{writable&&<Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>openPlan()}>新增计划</Button>}</div>{plans.map(p=><div key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3"><div className="min-w-0 flex-1 break-words"><p>{p.name}</p><p className="text-xs text-stone-500">{statuses[p.status??'']} · {value(p,'firstDueDate')||'未设置日期'} · {describeRule((p.recurrence??null) as Rule|null)}</p></div>{writable&&<div className="flex flex-wrap justify-end gap-2"><Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>openPlan(p)}>编辑</Button>{p.status!=='retired'&&<Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>void setLifecycle('maintenance_plan',p,p.status==='active'?'paused':'active')}>{p.status==='active'?'暂停':'恢复'}</Button>}{p.status!=='retired'&&<Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>void setLifecycle('maintenance_plan',p,'retired')}>退役</Button>}</div>}</div>)}{planError&&<p role="alert" className="text-sm text-amber-800">{planError} <Button onClick={()=>setPlanRevision(v=>v+1)}>重试</Button></p>}{planLoading&&<p className="text-sm text-stone-500">加载中…</p>}{!planLoading&&!planError&&!plans.length&&<p className="text-sm text-stone-500">暂无维护计划</p>}</Card></div>}
+      <Card className="space-y-3 p-5"><div className="flex justify-between"><h2 className="font-semibold">维护计划</h2>{writable&&<Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>openPlan()}>新增计划</Button>}</div>{plans.map(p=><div key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3"><div className="min-w-0 flex-1 break-words"><p>{p.name}</p><p className="text-xs text-stone-500">{statuses[p.status??'']} · {value(p,'firstDueDate')||'未设置日期'} · {describeRule((p.recurrence??null) as Rule|null)}</p></div>{writable&&<div className="flex flex-wrap justify-end gap-2"><Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>openPlan(p)}>编辑</Button>{p.status!=='retired'&&<Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>void setLifecycle('task_plan',p,p.status==='active'?'paused':'active')}>{p.status==='active'?'暂停':'恢复'}</Button>}{p.status!=='retired'&&<Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>void setLifecycle('task_plan',p,'retired')}>退役</Button>}</div>}</div>)}{planError&&<p role="alert" className="text-sm text-amber-800">{planError} <Button onClick={()=>setPlanRevision(v=>v+1)}>重试</Button></p>}{planLoading&&<p className="text-sm text-stone-500">加载中…</p>}{!planLoading&&!planError&&!plans.length&&<p className="text-sm text-stone-500">暂无维护计划</p>}</Card></div>}
       {tasksVisited&&<div role="tabpanel" hidden={tab!=='tasks'}>
       <Card className="space-y-2 p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">维护任务</h2>{writable&&<Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>{setFormError('');setDraft(draftFor('task',taskFields,undefined,{subject:{kind:'record',modelKey:'managed_thing',recordId:thing.id},assigneePersonIds:[]}));}}>新增任务</Button>}</div>{taskError?<p role="alert" className="text-sm text-amber-800">{taskError} <Button onClick={()=>setTaskRevision(v=>v+1)}>重试</Button></p>:tasks.map(t=><div key={t.id} className="flex flex-wrap items-center gap-2 border-t border-stone-100 pt-3"><div className="min-w-0 flex-1"><p className={t.status==='completed'?'line-through text-stone-500':''}>{t.name}</p><p className="text-xs text-stone-500">{value(t,'dueDate')||'无截止日期'} · {t.status==='pending'?'待完成':t.status==='completed'?'已完成':'已取消'}{t.recurrenceOccurrenceId?' · 周期生成':''}</p></div>{writable&&<div className="flex flex-wrap justify-end gap-2">{(t.status==='completed'||t.status==='cancelled')?<Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'reopen')}>重新打开</Button>:<><Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'complete')}>完成</Button><Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'cancel')}>取消</Button>{Boolean(t.recurrenceOccurrenceId)&&<Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'skip-occurrence')}>跳过本次</Button>}</>}</div>}</div>)}{tasksLoading&&<p className="text-sm text-stone-500">加载中…</p>}{!tasksLoading&&!taskError&&!tasks.length&&<p className="text-sm text-stone-500">暂无关联任务</p>}<Link to="/tasks" className="text-sm text-emerald-700">查看家庭待办</Link></Card>
       </div>}
     </>}
 
-    {draft&&<RecordEditorModal title={(draft.row?'编辑':'新增')+(draft.model==='managed_thing'?'物品':draft.model==='thing_type'?'类型':draft.model==='maintenance_plan'?'维护计划':draft.model==='task'?'维护任务':profiles[draft.model].label)} busy={busy} onClose={closeDraft} onSubmit={save} error={(partial?'物品基本信息已保存；以下是剩余档案操作。 ':'')+(uncertain?'提交结果不确定，请关闭后刷新核对，避免重复创建。 ':'' )+formError} submitDisabled={!canEdit||uncertain||crypto.unlocking||secretLoading}>
+    {draft&&<RecordEditorModal title={(draft.row?'编辑':'新增')+(draft.model==='managed_thing'?'物品':draft.model==='thing_type'?'类型':draft.model==='task_plan'?'维护计划':draft.model==='task'?'维护任务':profiles[draft.model].label)} busy={busy} onClose={closeDraft} onSubmit={save} error={(partial?'物品基本信息已保存；以下是剩余档案操作。 ':'')+(uncertain?'提交结果不确定，请关闭后刷新核对，避免重复创建。 ':'' )+formError} submitDisabled={!canEdit||uncertain||crypto.unlocking||secretLoading}>
       <fieldset disabled={partial} className="min-w-0 space-y-4">
       {space&&(draft.model==='managed_thing'||draft.model==='thing_type')&&<RecordTitleField label={draft.model==='managed_thing'?'物品名称 *':'类型名称 *'} icon={draft.icon} original={draft.row?.presentation?.icon} spaceId={space} modelKey={draft.model} recordId={draft.row?.id} disabled={busy||partial} onIconChange={icon=>setDraft(d=>d?{...d,icon}:null)}>
         <input className={input} required maxLength={draft.model==='managed_thing'?150:100} value={String(draft.data.name??'')} onChange={e=>update('name',e.target.value)}/>
@@ -343,7 +349,7 @@ function InventoryScreen({recordId,visible,externalRevision,onChanged,onOpenDeta
       </fieldset>
       {draft.model==='managed_thing'&&profileDraft&&<div className="space-y-3 border-t border-stone-100 pt-4"><h3 className="font-semibold">{profiles[profileDraft.model as ProfileModel].label}</h3><Fields fields={fieldsFor(profileDraft.model).map(f=>({...f,required:!!f.required&&(!!profileDraft.row||Object.values(profileDraft.data).some(v=>v!==null&&v!==''&&v!==undefined)||secretChanged||files.length>0)}))} draft={profileDraft} set={updateProfile}/>{(profileDraft.model==='credential_profile'||profileDraft.model==='online_account_profile')&&<div className="space-y-3"><div className="flex items-center justify-between text-sm"><EncryptedFieldLabel>{profileDraft.model==='credential_profile'?'证件号':'账号密码'}</EncryptedFieldLabel>{crypto.unlocked?<Button variant="ghost" onClick={crypto.lock}><LockOpen className="size-4"/>锁定</Button>:null}</div>{crypto.unlocked?<><input className={input} type="text" autoComplete="off" autoCorrect="off" spellCheck={false} aria-label={profileDraft.model==='credential_profile'?'证件号':'账号密码'} disabled={secretLoading||!!secretReadError} placeholder={secretLoading?'正在解密…':'选填'} value={secret} onChange={e=>{setSecret(e.target.value);setSecretChanged(true);sensitiveInvalidated.current=false;}}/>{secretReadError&&<p role="alert" className="text-xs text-red-700">{secretReadError}</p>}{secretChanged&&!secret&&typeof secretWire==='string'&&<p className="text-xs text-amber-800">保存时将清除原值。</p>}</>:<><p className="rounded-xl bg-stone-50 p-3 text-sm text-stone-500">{typeof profileDraft.row?.[profileDraft.model==='credential_profile'?'credentialNumber':'password']==='string'?'••••••••••':'未设置'}</p><div className="flex items-center gap-2"><input className={input} type="password" autoComplete="off" placeholder="空间密码" value={password} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void unlockEditor();}}} onChange={e=>setPassword(e.target.value)}/><Button disabled={!password||crypto.unlocking||busy} onClick={()=>void unlockEditor()}>解锁</Button></div></>}{profileDraft.model==='credential_profile'&&<div className="space-y-2"><p className="text-sm font-medium"><EncryptedFieldLabel>证件扫描件</EncryptedFieldLabel></p>{Array.isArray(profileDraft.row?.documents)&&(profileDraft.row.documents as string[]).map((id,index)=><div key={id} className="flex items-center gap-3 rounded-xl border border-stone-100 bg-stone-50 p-3 text-sm"><FileText className="size-5 shrink-0 text-stone-500"/><div className="min-w-0 flex-1"><p className={removedDocs.includes(id)?'line-through text-stone-500':'font-medium'}>扫描件 {index+1}</p><p className="text-xs text-stone-500">{removedDocs.includes(id)?'保存后移除':'已保存 · 加密附件'}</p></div>{crypto.unlocked&&<Button variant="ghost" onClick={()=>{setRemovedDocs(old=>old.includes(id)?old.filter(x=>x!==id):[...old,id]);sensitiveInvalidated.current=false;}}>{removedDocs.includes(id)?'撤销':'移除'}</Button>}</div>)}<FileUploadField label="添加证件扫描件" files={files} multiple locked={!crypto.unlocked} disabled={busy} maxFiles={100-(Array.isArray(profileDraft.row?.documents)?profileDraft.row.documents.length-removedDocs.length:0)} hint="单个文件最大 100 MB · 保存时在本机加密上传" onChange={next=>{setFiles(next);sensitiveInvalidated.current=false;}}/></div>}{unlockError&&<p role="alert" className="text-sm text-amber-800">{unlockError}</p>}{sensitiveInvalidated.current&&<Button variant="ghost" onClick={()=>{sensitiveInvalidated.current=false;setUnlockError('');}}>不保存已清除的加密输入</Button>}</div>}</div>}
       {draft.model==='thing_type'&&<><Select label="专属档案" value={String(draft.data.profileModelKey??'')} disabled={!!draft.row} onChange={v=>update('profileModelKey',v||null)} options={[{value:'',label:'无'},...Object.entries(profiles).map(([value,p])=>({value,label:p.label}))]}/>{renderStatus(['active','inactive'])}</>}
-      {draft.model==='maintenance_plan'&&<>{renderStatus(['active','paused','retired'])}{people('assigneePersonIds')}<RecurrenceEditor value={(draft.data.recurrence??null) as Rule|null} firstDate={String(draft.data.firstDueDate??'')} onChange={v=>update('recurrence',v)} disabled={busy}/></>}
+      {draft.model==='task_plan'&&<>{renderStatus(['active','paused','retired'])}{people('assigneePersonIds')}<RecurrenceEditor required value={(draft.data.recurrence??null) as Rule|null} firstDate={String(draft.data.firstDueDate??'')} onChange={v=>update('recurrence',v)} disabled={busy}/></>}
       {draft.model==='task'&&people('assigneePersonIds')}
     </RecordEditorModal>}
   </div>;
