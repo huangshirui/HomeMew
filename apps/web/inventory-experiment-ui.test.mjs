@@ -67,7 +67,7 @@ test('inventory reuses native record icon presentation and bounded icon BFF',()=
 });
 test('inventory lifecycle retains history and uses governed task Actions',()=>{
   assert.match(page,/setLifecycle\('managed_thing'/);
-  assert.match(page,/setLifecycle\('maintenance_plan'/);
+  assert.match(page,/setLifecycle\('task_plan'/);
   assert.match(page,/setLifecycle\('thing_type'/);
   assert.match(page,/actOnTask\(t,'skip-occurrence'\)/);
   assert.match(page,/actOnTask\(t,'cancel'\)/);
@@ -168,4 +168,25 @@ test('Toast is global, transient and shared by inventory and Content',()=>{
   assert.match(toast,/clearTimeout/);
   assert.match(page,/useToast\(\)/);
   assert.match(content,/useToast\(\)/);
+});
+
+test('initial detail skeleton and real detail are mutually exclusive; refresh retains content',()=>{
+  const skeleton=read('./src/components/ui/record-detail-skeleton.tsx');
+  assert.match(page,/recordId&&!loaded&&!thing\?<RecordDetailSkeleton/);
+  assert.match(page,/\{recordId&&loaded&&thing&&<>/);
+  assert.match(page,/const \[ts,item\]=await Promise.all/);
+  const load=page.slice(page.indexOf('const [ts,item]'),page.indexOf('const update='));
+  assert.ok(load.indexOf('const pr=await')<load.indexOf('setTypes(ts);setThing(item)'));
+  assert.match(skeleton,/size-14 shrink-0 rounded-2xl/);
+  assert.match(skeleton,/grid-cols-\[minmax\(0,2fr\)_minmax\(0,3fr\)\]/);
+  assert.match(page,/selectedProfile&&!sectionError/);
+});
+test('maintenance plans use TaskPlan required recurrence and exact subject identity',()=>{
+  assert.doesNotMatch(page,/maintenance_plan/);
+  assert.match(page,/all\(space,'task_plan',\{filter:\{field:'subject',op:'contains',value:\{kind:'record',modelKey:'managed_thing',recordId\}\}/);
+  assert.match(page,/draftFor\('task_plan',planFields,row,\{\.\.\.\(!row\?\{subject:\{kind:'record',modelKey:'managed_thing',recordId:thing.id\}\}/);
+  assert.match(page,/key:'firstDueDate',label:'首次执行日期',type:'date',required:true/);
+  assert.match(page,/if\(!data.recurrence\)throw new Error/);
+  assert.match(page,/<RecurrenceEditor required/);
+  assert.match(read('./src/components/recurrence-editor.tsx'),/required\?<option value="" disabled>/);
 });
