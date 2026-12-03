@@ -65,16 +65,38 @@ test('inventory reuses native record icon presentation and bounded icon BFF',()=
   assert.match(page,/modelKey="thing_type"/);
   assert.match(read('./worker.mjs'),/person_group\|managed_thing\|thing_type/);
 });
-test('inventory lifecycle retains history and uses governed task Actions',()=>{
-  assert.match(page,/setLifecycle\('managed_thing'/);
-  assert.match(page,/setLifecycle\('task_plan'/);
-  assert.match(page,/setLifecycle\('thing_type'/);
+test('inventory lifecycle uses versioned Actions, never direct status PATCH',()=>{
+  assert.match(page,/setLifecycle\('managed_thing',thing,action\)/);
+  assert.match(page,/setLifecycle\('task_plan',p,action\)/);
+  assert.doesNotMatch(page,/setLifecycle\('thing_type'|JSON\.stringify\(\{status,version:row\.version\}\)/);
+  assert.match(page,/path\(space,model,row\.id\)\+'\/actions\/'\+action,\{method:'POST',body:JSON\.stringify\(\{version:row\.version\}\)\}/);
+  assert.match(page,/!lifecycleActions\(model,row\.status\)\.includes\(action\)/);
+  assert.match(page,/setThing\(saved\);onChanged\(\)/);
   assert.match(page,/actOnTask\(t,'skip-occurrence'\)/);
   assert.match(page,/actOnTask\(t,'cancel'\)/);
-  assert.match(page,/JSON.stringify\(\{status,version:row.version\}\)/);
   assert.match(read('./src/lib/inventory-list-query.mjs'),/predicate\('typeRef','contains',typeRef\)/);
   assert.doesNotMatch(page,/method:'DELETE'/);
 });
+test('inventory lifecycle menus match published ManagedThing v4 and TaskPlan v2 guards',()=>{
+  // Extract the data-only literal and compare all states, including terminal states.
+  const literal=page.match(/const lifecycleByStatus:[^\n]+ = (\{[\s\S]*?\n\});/)?.[1];
+  assert.ok(literal);
+  const mapping=JSON.parse(literal.replace(/([a-z_]+):/g,'"$1":').replaceAll("'",'"').replace(/,\s*}/g,'}'));
+  assert.deepEqual(mapping,{
+    managed_thing:{active:['deactivate','mark-lost','dispose','retire'],inactive:['activate','mark-lost','dispose','retire'],lost:['recover','retire'],disposed:[],retired:[]},
+    task_plan:{active:['pause','retire'],paused:['resume','retire'],retired:[]}
+  });
+  assert.match(page,/lifecycleActions\('managed_thing',thing\.status\)\.map/);
+  assert.match(page,/lifecycleActions\('task_plan',p\.status\)\.map/);
+  assert.doesNotMatch(page,/恢复使用/);
+});
+test('ThingType v3 has no status and governed model drafts do not submit status',()=>{
+  assert.doesNotMatch(page,/renderStatus|status:row\?\.status|draft\.data\.status|update\('status'|t\.status==='active'/);
+  assert.match(page,/types\.some\(t=>t\.id===data\.typeRef\)/);
+  assert.match(page,/types\.map\(t=>\(\{value:t\.id,label:t\.name/);
+  assert.match(page,/const \[statusFilter,setStatusFilter\]=useState\('active'\)/);
+});
+
 
 
 test('inventory inherits HomeMew mobile header and on-demand filters',()=>{
