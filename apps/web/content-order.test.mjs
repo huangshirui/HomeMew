@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contentReorderPlan, nextContentOrder } from './src/lib/content-order.mjs';
+import { contentReorderPlan, nextContentOrder, projectContentOrder } from './src/lib/content-order.mjs';
 const entries=orders=>orders.map((sortOrder,i)=>({id:String(i),sortOrder,version:i+1,createdAt:String(i).padStart(6,'0')}));
 const sort=rows=>[...rows].sort((a,b)=>a.sortOrder-b.sortOrder||a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
 function verify(rows,source,target,after){
@@ -34,4 +34,27 @@ test('append respects server rank bounds',()=>{
   assert.equal(nextContentOrder([]),0);
   assert.equal(nextContentOrder(entries([0,1024])),2048);
   assert.equal(nextContentOrder(entries([1000000000])),1000000000);
+});
+
+test('optimistic drops compose before any acknowledgement; versions remain authoritative',()=>{
+  const confirmed=entries([0,0,0,0,0]);
+  const intents=[['4','0',false],['2','4',false],['0','3',true]];
+  let visible=confirmed;
+  for(const [source,target,after] of intents)visible=sort(projectContentOrder(visible,contentReorderPlan(visible,source,target,after)));
+  assert.deepEqual(visible.map(e=>e.id),['2','4','1','3','0']);
+  assert.deepEqual(confirmed.map(e=>e.sortOrder),[0,0,0,0,0]);
+  for(const e of visible)assert.equal(e.version,confirmed.find(c=>c.id===e.id).version);
+  let acknowledged=confirmed;
+  for(const [source,target,after] of intents){
+    const plan=contentReorderPlan(acknowledged,source,target,after);
+    for(const step of plan){
+      const previous=acknowledged.find(e=>e.id===step.id);
+      assert.equal(step.version,previous.version);
+      acknowledged=sort(acknowledged.map(e=>e.id===step.id?{...e,sortOrder:step.sortOrder,version:e.version+1}:e));
+      // Partial acknowledgement never replaces the already composed view.
+      assert.deepEqual(visible.map(e=>e.id),['2','4','1','3','0']);
+    }
+  }
+  assert.deepEqual(acknowledged.map(e=>e.id),visible.map(e=>e.id));
+  assert.deepEqual(acknowledged.map(e=>e.sortOrder),visible.map(e=>e.sortOrder));
 });
