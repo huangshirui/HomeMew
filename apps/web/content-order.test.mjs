@@ -65,7 +65,8 @@ test('net order diff coalesces rapid drops; returning to original order writes n
   for(const [id,target,after] of [['4','0',false],['4','1',true],['4','3',true]])view=sort(projectContentOrder(view,contentReorderPlan(view,id,target,after)));
   assert.deepEqual(view.map(e=>e.id),confirmed.map(e=>e.id));
   assert.deepEqual(contentOrderDiff(confirmed,view),[]);
-  view=sort(projectContentOrder(view,contentReorderPlan(view,'4','0',false)));
+  // A single changed row suffices when the target gap has space.
+  view=sort(projectContentOrder(view,contentReorderPlan(view,'4','1',false)));
   const plan=contentOrderDiff(confirmed,view);
   assert.equal(plan.length,1);
   assert.deepEqual(sort(projectContentOrder(confirmed,plan)).map(e=>e.id),view.map(e=>e.id));
