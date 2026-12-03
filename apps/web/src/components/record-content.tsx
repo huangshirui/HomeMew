@@ -56,6 +56,7 @@ function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=fal
   writableRef.current=writable;
   const dirty=Object.keys(drafts).length>0, pending=dirty||busy||!!saving;
   const [drag,setDrag]=useState<{source:string;target:string;after:boolean}|null>(null);
+  const [shownTitles,setShownTitles]=useState<string[]>([]),[replaceFiles,setReplaceFiles]=useState<string[]>([]);
   const dragRef=useRef<{source:string;target:string;after:boolean}|null>(null);
   function syncPending(){markContentPending(owner.current,Object.keys(draftsRef.current).length>0||mutation.current);}
   function replaceEntries(next:Entry[]){entriesRef.current=ordered(next);setEntries(entriesRef.current);}
@@ -65,7 +66,7 @@ function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=fal
   function begin(){if(mutation.current)return false;mutation.current=true;syncPending();return true;}
   function end(){mutation.current=false;syncPending();}
   useEffect(()=>()=>{generation.current++;markContentPending(owner.current,false);},[]);
-  function denied(){replaceDrafts({});replaceEntries([]);setCursor(null);setEditing(false);}
+  function denied(){composing.current.clear();replaceDrafts({});replaceEntries([]);setCursor(null);setEditing(false);setShownTitles([]);setReplaceFiles([]);}
   useEffect(()=>{if(!started)return;let live=true;generation.current++;setLoading(true);setError('');
     apiRequest<Page>(root+'?limit='+pageSize).then(p=>{if(live){replaceEntries(p.items);setCursor(p.nextCursor);}}).catch(e=>{if(live){if(authority(e))denied();setError(fail(e));}}).finally(()=>{if(live)setLoading(false);});
     return()=>{live=false;generation.current++;};
@@ -124,6 +125,7 @@ function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=fal
       // A response acknowledges exactly the captured draft, never newer keystrokes.
       if(latest===d)clearDraft(key);
       else if(latest&&d.file&&latest.file===d.file)putDraft(key,{...latest,file:null,fileReady:false});
+      if(d.file)setReplaceFiles(old=>old.filter(k=>k!==key));
     }catch(e){
       if(g===generation.current){
         if(authority(e)){denied();setError(fail(e));}
@@ -145,7 +147,7 @@ function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=fal
   function discard(key:string){
     if(mutation.current||!window.confirm('放弃这条未保存的修改？'))return;
     const locked=draftsRef.current[key]?.locked;
-    composing.current.delete(key);clearDraft(key);
+    composing.current.delete(key);clearDraft(key);setReplaceFiles(old=>old.filter(k=>k!==key));
     if(locked){setError('请核对服务器上的内容后再继续编辑。');if(!Object.keys(draftsRef.current).length)refresh();}
   }
   function add(type:Entry['type']){
@@ -200,7 +202,7 @@ function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=fal
   const blocks=[...entries.map(entry=>({key:rowKey(entry),entry:entry as Entry|undefined})),...Object.keys(drafts).filter(key=>!entries.some(e=>rowKey(e)===key)).map(key=>({key,entry:undefined}))];
   const savingLabel=saving||busy?'正在保存…':dirty?'有未保存修改':error?'待刷新核对':'已保存';
   const adding=Object.keys(drafts).some(key=>!entries.some(e=>rowKey(e)===key));
-  return <Card className="space-y-3 p-5"><div className="flex items-center justify-between gap-2"><button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left font-semibold" aria-expanded={expanded} disabled={pending} onClick={()=>{setExpanded(v=>!v);setStarted(true);}}><FileText className="size-4 text-stone-500"/>{title}{expanded?<ChevronUp className="ml-auto size-4"/>:<ChevronDown className="ml-auto size-4"/>}</button>{expanded&&<RefreshButton label={'刷新'+title} loading={loading} disabled={pending} onRefresh={refresh}/>}{expanded&&writable&&<Button variant="ghost" disabled={loading||pending} onClick={()=>setEditing(v=>!v)}>{editing?'完成':<><Pencil className="size-4"/>编辑</>}</Button>}</div>
+  return <Card className="space-y-3 p-5"><div className="flex items-center justify-between gap-2"><button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left font-semibold" aria-expanded={expanded} disabled={pending} onClick={()=>{setExpanded(v=>!v);setStarted(true);}}><FileText className="size-4 text-stone-500"/>{title}{expanded?<ChevronUp className="ml-auto size-4"/>:<ChevronDown className="ml-auto size-4"/>}</button>{expanded&&<RefreshButton label={'刷新'+title} loading={loading} disabled={pending} onRefresh={refresh}/>}{expanded&&writable&&<Button variant="ghost" disabled={loading||pending} onClick={()=>{setEditing(v=>!v);setShownTitles([]);setReplaceFiles([]);}}>{editing?'完成':<><Pencil className="size-4"/>编辑</>}</Button>}</div>
     {expanded&&<>{editing&&<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500"><span>直接编辑，自动保存 · 此处不加密，请勿录入敏感信息</span><span role="status" aria-live="polite" className={dirty?'text-amber-700':''}>{savingLabel}</span></div>}
     <div className="space-y-3 text-sm leading-7">{blocks.map(({key,entry},index)=>{
       const d=drafts[key]??(entry?asDraft(entry):undefined);if(!d)return null;
@@ -214,13 +216,14 @@ function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=fal
           <button type="button" aria-label="下移" disabled={!canReorder||index===entries.length-1} className="rounded p-1 text-stone-400 disabled:opacity-30" onClick={()=>{const target=entries[index+1];if(target)void reorder(entry.id,target.id,true);}}><ArrowDown className="size-3"/></button>
         </div>}
         <div className="min-w-0 flex-1 space-y-1">
-          {inline?<input aria-label="内容标题" placeholder="标题（选填）" className={field+' font-semibold'} maxLength={160} value={d.title} disabled={busy||loading||saving===key&&d.type==='file'} readOnly={d.locked} onCompositionStart={()=>composing.current.add(key)} onCompositionEnd={e=>{composing.current.delete(key);change(key,entry,{title:e.currentTarget.value});}} onChange={e=>change(key,entry,{title:e.target.value})}/>:entry?.title&&<h3 className="break-words font-semibold">{entry.title}</h3>}
+          {inline&&(d.title||shownTitles.includes(key))?<input aria-label="内容标题" autoFocus={shownTitles.includes(key)&&!d.title} onFocus={()=>setShownTitles(old=>old.includes(key)?old:[...old,key])} placeholder="标题（选填）" className={field+' font-semibold'} maxLength={160} value={d.title} disabled={busy||loading||saving===key&&d.type==='file'} readOnly={d.locked} onCompositionStart={()=>composing.current.add(key)} onCompositionEnd={e=>{composing.current.delete(key);change(key,entry,{title:e.currentTarget.value});}} onChange={e=>change(key,entry,{title:e.target.value})}/>:entry?.title&&<h3 className="break-words font-semibold">{entry.title}</h3>}
           {inline&&d.type!=='file'?<textarea aria-label={d.type==='link'?'链接地址':'内容'} autoFocus={!entry} placeholder={d.type==='link'?'https://…':'输入内容…'} className={field+' min-h-10 resize-y [field-sizing:content]'} rows={d.type==='link'?1:2} maxLength={d.type==='link'?2048:20000} value={d.text} disabled={busy||loading} readOnly={d.locked} onCompositionStart={()=>composing.current.add(key)} onCompositionEnd={e=>{composing.current.delete(key);change(key,entry,{text:e.currentTarget.value});}} onChange={e=>change(key,entry,{text:e.target.value})}/>:<>
             {entry?.type==='text'&&typeof entry.value==='string'&&<p className="whitespace-pre-wrap break-words">{entry.value}</p>}
             {entry?.type==='link'&&typeof entry.value!=='string'&&'url'in entry.value&&/^https?:\/\//i.test(entry.value.url)&&<a className="flex items-center gap-2 break-all text-emerald-700" href={entry.value.url} target="_blank" rel="noopener noreferrer"><LinkIcon className="size-4 shrink-0"/>{entry.value.url}</a>}
           </>}
           {entry&&file&&<>{imageTypes.has(file.contentType)&&<ContentImage key={entry.id+':'+file.fileId} root={root} entry={entry}/>}<button type="button" disabled={pending||loading} onClick={()=>void download(entry)} className="flex w-full items-center gap-3 rounded-xl bg-stone-50 p-3 text-left"><FileText className="size-5 shrink-0 text-stone-500"/><span className="min-w-0 flex-1 break-words">{file.name}</span><Download className="size-4 shrink-0 text-stone-500"/></button></>}
-          {inline&&d.type==='file'&&<><FileUploadField label={entry?'替换文件':'选择文件'} files={d.file?[d.file]:[]} disabled={busy||loading||saving===key||d.locked} onChange={files=>change(key,entry,{file:files[0]??null,fileReady:false})}/>{d.file&&!d.fileReady&&<Button disabled={busy||!!saving||d.locked} onClick={()=>change(key,entry,{fileReady:true})}>上传并保存</Button>}</>}
+          {inline&&d.type==='file'&&(!entry||replaceFiles.includes(key)||!!d.file)?<><FileUploadField label={entry?'替换文件':'选择文件'} files={d.file?[d.file]:[]} disabled={busy||loading||saving===key||d.locked} onChange={files=>change(key,entry,{file:files[0]??null,fileReady:false})}/>{d.file&&!d.fileReady&&<Button disabled={busy||!!saving||d.locked} onClick={()=>change(key,entry,{fileReady:true})}>上传并保存</Button>}</>:inline&&file&&<Button variant="ghost" disabled={pending||loading} onClick={()=>setReplaceFiles(old=>[...old,key])}>替换文件</Button>}
+          {inline&&!d.title&&!shownTitles.includes(key)&&<button type="button" className="text-xs text-stone-400 hover:text-stone-700 focus-visible:text-stone-700" disabled={loading||busy} onClick={()=>setShownTitles(old=>[...old,key])}>＋ 标题</button>}
           {drafts[key]&&<div className="flex flex-wrap items-center gap-2 text-xs text-stone-500"><span role="status">{saving===key?'正在保存…':d.error?d.error:valid(d,entry)?'等待保存…':'尚未完成内容'}</span>{d.error&&!d.locked&&<Button variant="ghost" disabled={!!saving||busy} onClick={()=>change(key,entry,{error:undefined})}>重试</Button>}<Button variant="ghost" disabled={!!saving||busy} onClick={()=>discard(key)}>放弃修改</Button></div>}
         </div>
         {inline&&entry&&!drafts[key]&&<Button variant="ghost" size="icon" aria-label="删除内容" disabled={pending||loading} onClick={()=>void remove(entry)}><Trash2 className="size-4"/></Button>}
