@@ -245,11 +245,27 @@ test('Content serializes versioned auto saves and protects unsaved changes',()=>
   assert.match(read('./src/components/household-provider.tsx'),/if\(!confirmContentLeave\(\)\)return/);
 });
 test('Content drag order uses per-entry versions and only a completely loaded list',()=>{
-  assert.match(content,/contentReorderPlan\(entriesRef.current,source,target,after\)/);
+  assert.match(content,/contentOrderDiff\(entriesRef.current,desired\)/);
   assert.match(content,/version:step.version,sortOrder:step.sortOrder/);
-  assert.match(content,/const canReorder=editing&&writable&&!pending&&!loading&&!cursor&&!error/);
+  assert.match(content,/const canReorder=editing&&writable&&!dirty&&!saving&&\(!busy\|\|ordering\)&&!loading&&!cursor&&!error/);
   assert.match(content,/onPointerDown=\{e=>startDrag\(e,entry.id\)\}/);
   assert.match(content,/aria-label="上移"/);
   assert.match(content,/aria-label="下移"/);
   assert.match(content,/排序未完全确认/);
+});
+
+test('Content reorder paints immediately, debounces final order and reconciles only once',()=>{
+  const drop=content.slice(content.indexOf('  function reorder('),content.indexOf('  function finishReorder('));
+  const persist=content.slice(content.indexOf('  async function persistReorders('),content.indexOf('  const canReorder='));
+  assert.match(drop,/orderView.current\?\?entriesRef.current/);
+  assert.ok(drop.indexOf('setEntries(orderView.current)')<drop.indexOf('orderDebouncer.current.schedule('));
+  assert.match(drop,/orderDebouncer.current.schedule\(\(\)=>persistReorders\(g\)\)/);
+  assert.match(persist,/contentOrderDiff\(entriesRef.current,desired\)/);
+  assert.match(persist,/if\(orderView.current!==desired\)return/);
+  assert.match(persist,/entriesRef.current=ordered/);
+  assert.doesNotMatch(persist,/setEntries\(|replaceEntries\(|toast\(/);
+  assert.match(content,/orderDebouncer.current.cancel\(\);orderView.current=null;setEntries\(entriesRef.current\)/);
+  assert.match(persist,/if\(authority\(e\)\)denied\(\)/);
+  assert.match(content,/generation.current\+\+;orderDebouncer.current.cancel\(\);markContentPending/);
+  assert.doesNotMatch(content,/orderQueue/);
 });

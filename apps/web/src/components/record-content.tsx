@@ -5,7 +5,7 @@ import { useToast } from './ui/toast';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { FileUploadField } from './ui/file-upload-field';
-import { contentReorderPlan, nextContentOrder } from '../lib/content-order.mjs';
+import { contentReorderPlan, nextContentOrder, projectContentOrder, contentOrderDiff, createContentOrderDebouncer } from '../lib/content-order.mjs';
 import { markContentPending } from '../lib/content-pending';
 import { ApiError, apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
@@ -54,7 +54,9 @@ function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=fal
   const [entries,setEntries]=useState<Entry[]>([]),[cursor,setCursor]=useState<string|null>(null),[drafts,setDrafts]=useState<Record<string,Draft>>({}),[error,setError]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[saving,setSaving]=useState<string|null>(null),[revision,setRevision]=useState(0);
   const entriesRef=useRef<Entry[]>([]),draftsRef=useRef<Record<string,Draft>>({}),owner=useRef({}),generation=useRef(0),paging=useRef(false),mutation=useRef(false),writableRef=useRef(writable),composing=useRef(new Set<string>());
   writableRef.current=writable;
-  const dirty=Object.keys(drafts).length>0, pending=dirty||busy||!!saving;
+  const [ordering,setOrdering]=useState(false);
+  const orderView=useRef<Entry[]|null>(null),orderDebouncer=useRef(createContentOrderDebouncer());
+  const dirty=Object.keys(drafts).length>0, pending=dirty||busy||ordering||!!saving;
   const [drag,setDrag]=useState<{source:string;target:string;after:boolean}|null>(null);
   const [shownTitles,setShownTitles]=useState<string[]>([]),[replaceFiles,setReplaceFiles]=useState<string[]>([]);
   const dragRef=useRef<{source:string;target:string;after:boolean}|null>(null);
@@ -65,8 +67,8 @@ function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=fal
   function clearDraft(key:string){const next={...draftsRef.current};delete next[key];replaceDrafts(next);}
   function begin(){if(mutation.current)return false;mutation.current=true;syncPending();return true;}
   function end(){mutation.current=false;syncPending();}
-  useEffect(()=>()=>{generation.current++;markContentPending(owner.current,false);},[]);
-  function denied(){composing.current.clear();replaceDrafts({});replaceEntries([]);setCursor(null);setEditing(false);setShownTitles([]);setReplaceFiles([]);}
+  useEffect(()=>()=>{generation.current++;orderDebouncer.current.cancel();markContentPending(owner.current,false);},[]);
+  function denied(){if(orderView.current){orderView.current=null;orderDebouncer.current.cancel();end();setOrdering(false);setBusy(false);}composing.current.clear();replaceDrafts({});replaceEntries([]);setCursor(null);setEditing(false);setShownTitles([]);setReplaceFiles([]);}
   useEffect(()=>{if(!started)return;let live=true;generation.current++;setLoading(true);setError('');
     apiRequest<Page>(root+'?limit='+pageSize).then(p=>{if(live){replaceEntries(p.items);setCursor(p.nextCursor);}}).catch(e=>{if(live){if(authority(e))denied();setError(fail(e));}}).finally(()=>{if(live)setLoading(false);});
     return()=>{live=false;generation.current++;};
@@ -160,24 +162,55 @@ function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=fal
     try{await apiRequest(root+'/'+encodeURIComponent(entry.id),{method:'DELETE',body:JSON.stringify({version:entry.version})});if(g===generation.current){replaceEntries(entriesRef.current.filter(o=>o.id!==entry.id));toast('已删除');}}
     catch(e){if(g===generation.current){if(authority(e))denied();setError(fail(e)+'；请刷新核对。');}}finally{if(g===generation.current){end();setBusy(false);}}
   }
-  async function reorder(source:string,target:string,after:boolean){
-    if(!writable||pending||loading||cursor||error||!begin())return;
-    const g=generation.current;setBusy(true);
+  function reorder(source:string,target:string,after:boolean){
+    if(!editing||!writableRef.current||Object.keys(draftsRef.current).length||loading||paging.current||cursor||error||(mutation.current&&!orderView.current))return;
+    const base=orderView.current??entriesRef.current;
+    let plan;
+    try{plan=contentReorderPlan(base,source,target,after);}catch(e){setError(fail(e));return;}
+    if(!plan.length)return;
+    const pendingOrder=orderView.current!==null;
+    if(!pendingOrder&&!begin())return;
+    // Keep the optimistic view separate from acknowledged ranks and versions.
+    orderView.current=ordered(projectContentOrder(base,plan));
+    setEntries(orderView.current);
+    if(!pendingOrder){setOrdering(true);setBusy(true);}
+    const g=generation.current;
+    orderDebouncer.current.schedule(()=>persistReorders(g));
+  }
+  function finishReorder(){
+    orderDebouncer.current.cancel();orderView.current=null;setEntries(entriesRef.current);
+    end();setOrdering(false);setBusy(false);
+  }
+  async function persistReorders(g:number){
+    if(g!==generation.current||!orderView.current)return;
+    const desired=orderView.current;
     try{
-      const plan=contentReorderPlan(entriesRef.current,source,target,after);
+      if(!writableRef.current)throw new Error('写权限或编辑状态已变化');
+      // Replan against acknowledged versions, never replay intermediate drops.
+      const plan=contentOrderDiff(entriesRef.current,desired);
       for(const step of plan){
-        if(g!==generation.current)return;
+        if(g!==generation.current||!orderView.current)return;
+        // Another drop superseded the plan. Finish the in-flight request only;
+        // the debouncer will flush the latest desired order after its deadline.
+        if(orderView.current!==desired)return;
         if(!writableRef.current)throw new Error('写权限或编辑状态已变化');
         const saved=await apiRequest<Entry>(root+'/'+encodeURIComponent(step.id),{method:'PATCH',body:JSON.stringify({version:step.version,sortOrder:step.sortOrder})});
-        if(g!==generation.current)return;
+        if(g!==generation.current||!orderView.current)return;
         if(!saved||saved.id!==step.id||saved.version!==step.version+1||saved.sortOrder!==step.sortOrder)throw new Error('排序结果无法确认');
         const old=entriesRef.current.find(e=>e.id===saved.id);
-        replaceEntries([...entriesRef.current.filter(e=>e.id!==saved.id),{...saved,localKey:old?.localKey}]);
+        entriesRef.current=ordered([...entriesRef.current.filter(e=>e.id!==saved.id),{...saved,localKey:old?.localKey}]);
       }
-    }catch(e){if(g===generation.current){if(authority(e))denied();setError('排序未完全确认；已成功的修改会保留。请刷新核对后再排序。'+fail(e));}}
-    finally{if(g===generation.current){end();setBusy(false);}}
+      if(g===generation.current&&orderView.current===desired){
+        if(!entriesRef.current.every((entry,i)=>entry.id===desired[i]?.id)||entriesRef.current.length!==desired.length)throw new Error('排序结果不一致');
+        finishReorder();
+      }
+    }catch(e){if(g===generation.current&&orderView.current){
+      if(authority(e))denied();
+      else finishReorder();
+      setError('排序未完全确认；已成功的修改会保留。请刷新核对后再排序。'+fail(e));
+    }}
   }
-  const canReorder=editing&&writable&&!pending&&!loading&&!cursor&&!error;
+  const canReorder=editing&&writable&&!dirty&&!saving&&(!busy||ordering)&&!loading&&!cursor&&!error;
   function startDrag(e:PointerEvent<HTMLButtonElement>,source:string){
     if(!canReorder||e.button!==0)return;
     e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
