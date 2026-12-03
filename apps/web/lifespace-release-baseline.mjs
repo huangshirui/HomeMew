@@ -17,17 +17,15 @@ export const LIFESPACE_RELEASE_BASELINE = Object.freeze({
     minimumSchemaByContract: Object.freeze({ '0.15.0': 14, '0.16.0': 14, '0.17.0': 14, '0.18.0': 15, '0.19.0': 18 }),
   }),
   core: Object.freeze({
-    contractVersion: '0.55.0',
-    // Activity lifecycle requires schema 79 on 0.54.0. Kernel 0.55.0
-    // adds member model access ceilings without removing existing operations.
-    // Review pinned staging schema 82; do not infer compatibility with
-    // intermediate schemas or unknown future contracts. Keep 0.54 for production.
-    compatibleContractVersions: Object.freeze(['0.54.0', '0.55.0']),
+    contractVersion: '0.61.0',
+    // 0.54/schema 79 and 0.55/schema 82 remain explicitly reviewed.
+    // 0.61 adds Content and Task.subject; its staging acceptance baseline
+    // is schema 89. Production rollout reviewed on 2026-12-03: both Core
+    // databases are schema 92, Task v11 and all six inventory model
+    // definition hashes match, and the exact main Preview passed.
+    // Model publication and application access are independent release gates.
+    compatibleContractVersions: Object.freeze(['0.54.0', '0.55.0', '0.61.0']),
     minimumSchemaVersion: 79,
-    // Inventory Preview uses the additive Content and Task.subject contracts.
-    // LifeSpace #673/#675: Core 0.61.0, schema 89, Task v11.
-    // Staging only until the production contract/model rollout is reviewed.
-    stagingOnlyContractVersions: Object.freeze(['0.61.0']),
     minimumSchemaByContract: Object.freeze({ '0.54.0': 79, '0.55.0': 82, '0.61.0': 89 }),
   }),
 });
