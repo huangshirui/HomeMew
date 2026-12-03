@@ -166,9 +166,11 @@ function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=fal
     try{
       const plan=contentReorderPlan(entriesRef.current,source,target,after);
       for(const step of plan){
-        if(g!==generation.current||!writableRef.current)return;
+        if(g!==generation.current)return;
+        if(!writableRef.current)throw new Error('写权限或编辑状态已变化');
         const saved=await apiRequest<Entry>(root+'/'+encodeURIComponent(step.id),{method:'PATCH',body:JSON.stringify({version:step.version,sortOrder:step.sortOrder})});
         if(g!==generation.current)return;
+        if(!saved||saved.id!==step.id||saved.version!==step.version+1||saved.sortOrder!==step.sortOrder)throw new Error('排序结果无法确认');
         const old=entriesRef.current.find(e=>e.id===saved.id);
         replaceEntries([...entriesRef.current.filter(e=>e.id!==saved.id),{...saved,localKey:old?.localKey}]);
       }
