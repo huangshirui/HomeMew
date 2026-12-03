@@ -247,9 +247,25 @@ test('Content serializes versioned auto saves and protects unsaved changes',()=>
 test('Content drag order uses per-entry versions and only a completely loaded list',()=>{
   assert.match(content,/contentReorderPlan\(entriesRef.current,source,target,after\)/);
   assert.match(content,/version:step.version,sortOrder:step.sortOrder/);
-  assert.match(content,/const canReorder=editing&&writable&&!pending&&!loading&&!cursor&&!error/);
+  assert.match(content,/const canReorder=editing&&writable&&!dirty&&!saving&&\(!busy\|\|ordering\)&&!loading&&!cursor&&!error/);
   assert.match(content,/onPointerDown=\{e=>startDrag\(e,entry.id\)\}/);
   assert.match(content,/aria-label="上移"/);
   assert.match(content,/aria-label="下移"/);
   assert.match(content,/排序未完全确认/);
+});
+
+test('Content reorder paints immediately, queues more drops and reconciles only once',()=>{
+  const drop=content.slice(content.indexOf('  function reorder('),content.indexOf('  async function persistReorders('));
+  const persist=content.slice(content.indexOf('  async function persistReorders('),content.indexOf('  const canReorder='));
+  assert.match(drop,/orderView.current\?\?entriesRef.current/);
+  assert.match(drop,/orderQueue.current.push\(intent\)/);
+  assert.ok(drop.indexOf('setEntries(orderView.current)')<drop.indexOf('void persistReorders('));
+  assert.match(drop,/if\(running\)return/);
+  assert.match(persist,/while\(orderQueue.current.length\)/);
+  assert.match(persist,/contentReorderPlan\(entriesRef.current,source,target,after\)/);
+  assert.match(persist,/entriesRef.current=ordered/);
+  assert.doesNotMatch(persist,/replaceEntries\(|toast\(/);
+  assert.equal((persist.match(/setEntries\(/g)||[]).length,1);
+  assert.match(persist,/orderQueue.current=\[\];orderView.current=null;setEntries\(entriesRef.current\)/);
+  assert.match(persist,/if\(authority\(e\)\)denied\(\)/);
 });
