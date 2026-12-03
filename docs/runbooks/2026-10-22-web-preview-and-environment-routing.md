@@ -76,3 +76,8 @@ Cloudflare Preview URLs can be enabled through the dashboard, without first depl
 ## Hard release provenance (2026-10-26)
 
 Normal releases require a merged same-repository PR whose required CI succeeded on its exact head. Checkouts pin dispatch-time github.sha. The read-only release gate verifies this before any deployment mutation. Web Production additionally requires successful named Preview for that same merge SHA; Backend Production requires successful Backend Staging for the same SHA. Backend Staging is manual-only. Do not upload local working-tree bundles, mutate remote D1 directly or use direct Cloudflare content APIs as substitutes for the normal pipeline. Preserve existing manual confirmations, Access protection and environment isolation.
+
+
+### 2026-12-03 · Core 0.61 production compatibility
+
+The owner-approved inventory rollout promotes the reviewed Core 0.61.0/schema >=89 baseline from Staging-only to both environments. Actual D1 readback is schema 92 in both; Task v11 and the six inventory model schema hashes match, despite independent Registry version numbers. Production deployment run 47105526613 correctly stopped at the previous version allowlist before Worker upload. Update the explicit baseline through a reviewed PR, exact-head CI and fresh same-merge Preview; do not disable the gate or admit unknown versions. Application × Model Access (six model writes on the canonical HomeMew Application), authenticated business acceptance and the manual production confirmation remain independent prerequisites. No direct D1 or Cloudflare Worker deployment workaround.
