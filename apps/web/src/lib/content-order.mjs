@@ -33,3 +33,9 @@ export function contentReorderPlan(entries,sourceId,targetId,after=false){
     if(left>0)left--;
   }
 }
+
+/** Local preview only: preserve acknowledged versions until the server replies. */
+export function projectContentOrder(entries,plan){
+  const ranks=new Map(plan.map(step=>[step.id,step.sortOrder]));
+  return entries.map(entry=>ranks.has(entry.id)?{...entry,sortOrder:ranks.get(entry.id)}:entry);
+}
