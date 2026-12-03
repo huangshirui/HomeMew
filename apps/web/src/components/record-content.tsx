@@ -1,15 +1,16 @@
 import { RefreshButton } from './ui/refresh-button';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ChevronDown, ChevronUp, FileText, Link as LinkIcon, Download, Pencil, Plus } from 'lucide-react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { ChevronDown, ChevronUp, FileText, Link as LinkIcon, Download, Pencil, Plus, GripVertical, ArrowUp, ArrowDown, Trash2 } from 'lucide-react';
 import { useToast } from './ui/toast';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { FileUploadField } from './ui/file-upload-field';
-import { RecordEditorModal } from './ui/record-editor-modal';
-import { apiRequest } from '../lib/api-client';
+import { contentReorderPlan, nextContentOrder } from '../lib/content-order.mjs';
+import { markContentPending } from '../lib/content-pending';
+import { ApiError, apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
 
-type Entry={id:string;createdAt:string;type:'text'|'link'|'file';title:string|null;value:string|{url:string}|{fileId:string;name:string;contentType:string;size:number};version:number;sortOrder:number};
+type Entry={localKey?:string;id:string;createdAt:string;type:'text'|'link'|'file';title:string|null;value:string|{url:string}|{fileId:string;name:string;contentType:string;size:number};version:number;sortOrder:number};
 type Page={items:Entry[];nextCursor:string|null};
 type Upload={id:string;destination:string;upload:{method:string;url:string;headers:Record<string,string>}};
 type FileInfo={id:string;name:string;url:string};
@@ -17,10 +18,12 @@ const pageSize=20;
 const ordered=(items:Entry[])=>[...items].sort((a,b)=>a.sortOrder-b.sortOrder||a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
 type ContentProps={spaceId:string;modelKey:string;recordId:string;writable:boolean;defaultExpanded?:boolean;title?:string};
 const imageTypes=new Set(['image/jpeg','image/png','image/webp','image/gif','image/avif']);
-type Draft={type:Entry['type'];title:string;text:string;file:File|null;entry?:Entry};
-const blank=():Draft=>({type:'text',title:'',text:'',file:null});
-const field='h-10 min-w-0 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100';
-const label='block min-w-0 space-y-1.5 text-sm font-medium text-stone-700';
+type Draft={type:Entry['type'];title:string;text:string;file:File|null;fileReady:boolean;error?:string;locked?:boolean};
+const blank=(type:Entry['type']):Draft=>({type,title:'',text:'',file:null,fileReady:false});
+const rowKey=(e:Entry)=>e.localKey??e.id;
+const asDraft=(e:Entry):Draft=>({...blank(e.type),title:e.title??'',text:typeof e.value==='string'?e.value:'url' in e.value?e.value.url:''});
+const field='min-w-0 w-full rounded-md bg-transparent px-2 py-1 text-sm outline-none focus:bg-white focus:ring-1 focus:ring-emerald-500';
+const authority=(e:unknown)=>e instanceof ApiError&&[401,403,404].includes(e.status??0);
 const fail=(error:unknown)=>householdErrorMessage(error,'补充内容操作失败，请重试。');
 function signedR2(value:string):string{
   const u=new URL(value);
@@ -48,64 +51,185 @@ function ContentDocument({spaceId,modelKey,recordId,writable,defaultExpanded=fal
   const [expanded,setExpanded]=useState(defaultExpanded),[started,setStarted]=useState(defaultExpanded),[editing,setEditing]=useState(false);
   const sentinel=useRef<HTMLDivElement>(null);
   const root='/api/lifespace/core/v1/spaces/'+encodeURIComponent(spaceId)+'/models/'+encodeURIComponent(modelKey)+'/records/'+encodeURIComponent(recordId)+'/content';
-  const [entries,setEntries]=useState<Entry[]>([]),[cursor,setCursor]=useState<string|null>(null),[draft,setDraft]=useState<Draft|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0);
-  const generation=useRef(0),paging=useRef(false);
+  const [entries,setEntries]=useState<Entry[]>([]),[cursor,setCursor]=useState<string|null>(null),[drafts,setDrafts]=useState<Record<string,Draft>>({}),[error,setError]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[saving,setSaving]=useState<string|null>(null),[revision,setRevision]=useState(0);
+  const entriesRef=useRef<Entry[]>([]),draftsRef=useRef<Record<string,Draft>>({}),owner=useRef({}),generation=useRef(0),paging=useRef(false),mutation=useRef(false),writableRef=useRef(writable);
+  writableRef.current=writable;
+  const dirty=Object.keys(drafts).length>0, pending=dirty||busy||!!saving;
+  const [drag,setDrag]=useState<{source:string;target:string;after:boolean}|null>(null);
+  const dragRef=useRef<{source:string;target:string;after:boolean}|null>(null);
+  function syncPending(){markContentPending(owner.current,Object.keys(draftsRef.current).length>0||mutation.current);}
+  function replaceEntries(next:Entry[]){entriesRef.current=ordered(next);setEntries(entriesRef.current);}
+  function replaceDrafts(next:Record<string,Draft>){draftsRef.current=next;setDrafts(next);syncPending();}
+  function putDraft(key:string,draft:Draft){replaceDrafts({...draftsRef.current,[key]:draft});}
+  function clearDraft(key:string){const next={...draftsRef.current};delete next[key];replaceDrafts(next);}
+  function begin(){if(mutation.current)return false;mutation.current=true;syncPending();return true;}
+  function end(){mutation.current=false;syncPending();}
+  useEffect(()=>()=>{generation.current++;markContentPending(owner.current,false);},[]);
+  function denied(){replaceDrafts({});replaceEntries([]);setCursor(null);setEditing(false);}
   useEffect(()=>{if(!started)return;let live=true;generation.current++;setLoading(true);setError('');
-    apiRequest<Page>(root+'?limit='+pageSize).then(p=>{if(live){setEntries(p.items);setCursor(p.nextCursor);}}).catch(e=>{if(live)setError(fail(e));}).finally(()=>{if(live)setLoading(false);});
+    apiRequest<Page>(root+'?limit='+pageSize).then(p=>{if(live){replaceEntries(p.items);setCursor(p.nextCursor);}}).catch(e=>{if(live){if(authority(e))denied();setError(fail(e));}}).finally(()=>{if(live)setLoading(false);});
     return()=>{live=false;generation.current++;};
   },[root,revision,started]);
-  function refresh(){setRevision(x=>x+1);}
-  async function more(){if(!cursor||busy||loading||paging.current)return;paging.current=true;const g=generation.current;setLoading(true);setError('');try{const p=await apiRequest<Page>(root+'?limit='+pageSize+'&cursor='+encodeURIComponent(cursor));if(g===generation.current){setEntries(old=>ordered([...old,...p.items.filter(n=>!old.some(o=>o.id===n.id))]));setCursor(p.nextCursor);}}catch(e){if(g===generation.current)setError(fail(e));}finally{paging.current=false;if(g===generation.current)setLoading(false);}}
-  useEffect(()=>{const node=sentinel.current;if(!expanded||!cursor||loading||busy||error||!node)return;const observer=new IntersectionObserver(items=>{if(items.some(x=>x.isIntersecting))void more();},{rootMargin:'250px'});observer.observe(node);return()=>observer.disconnect();},[expanded,cursor,loading,busy,error]);
-  async function save(e:FormEvent){e.preventDefault();if(!draft||!writable||busy||loading)return;const g=generation.current;setBusy(true);setError('');
-    try{
-      const title=draft.title.trim()||null;let value:unknown;
-      if(draft.type==='file'){
-        if(!draft.file&&draft.entry){value=undefined;}
-        else{
-          const file=draft.file;if(!file||file.size<1||file.size>100*1024*1024)throw new Error('请选择不超过 100 MiB 的文件');
-          const mime=file.type||'application/octet-stream';
-          const upload=await apiRequest<Upload>(root+'/file-uploads',post({name:file.name,contentType:mime,size:file.size}));
-          if(upload.destination!=='native'||upload.upload.method!=='PUT'||!/^upl_[a-f0-9]{32}$/u.test(upload.id)||upload.upload.headers['content-type']!==mime)throw new Error('文件上传协议不匹配');
-          if(g!==generation.current)return;
-          const put=await fetch(signedR2(upload.upload.url),{method:'PUT',body:file,headers:{'content-type':mime},credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
-          if(!put.ok)throw new Error('文件传输失败');
-          if(g!==generation.current)return;
-          const fileInfo=await apiRequest<{id:string}>(root+'/file-uploads/'+upload.id+'/complete',{method:'POST'});
-          if(!/^fil_[a-f0-9]{32}$/u.test(fileInfo.id))throw new Error('文件完成响应无效');value={fileId:fileInfo.id};
-        }
-      }else if(draft.type==='link')value={url:linkUrl(draft.text.trim())};
-      else{if(!draft.text.trim())throw new Error('请输入内容');value=draft.text;}
-      if(g!==generation.current)return;
-      const saved=draft.entry?await apiRequest<Entry>(root+'/'+encodeURIComponent(draft.entry.id),{method:'PATCH',body:JSON.stringify({title,version:draft.entry.version,...(value===undefined?{}:{value})})}):await apiRequest<Entry>(root,post({type:draft.type,title,value}));
-      if(g===generation.current){setDraft(null);setEntries(old=>ordered([...old.filter(o=>o.id!==saved.id),saved]));toast('已保存');}
-    }catch(e){if(g===generation.current)setError(fail(e));}finally{if(g===generation.current)setBusy(false);}
+  function refresh(){if(Object.keys(draftsRef.current).length||mutation.current)return;setRevision(x=>x+1);}
+  async function more(){if(!cursor||pending||loading||paging.current)return;paging.current=true;const g=generation.current;setLoading(true);setError('');try{const p=await apiRequest<Page>(root+'?limit='+pageSize+'&cursor='+encodeURIComponent(cursor));if(g===generation.current){replaceEntries([...entriesRef.current,...p.items.filter(n=>!entriesRef.current.some(o=>o.id===n.id))]);setCursor(p.nextCursor);}}catch(e){if(g===generation.current){if(authority(e))denied();setError(fail(e));}}finally{paging.current=false;if(g===generation.current)setLoading(false);}}
+  useEffect(()=>{const node=sentinel.current;if(!expanded||editing||!cursor||loading||pending||error||!node)return;const observer=new IntersectionObserver(items=>{if(items.some(x=>x.isIntersecting))void more();},{rootMargin:'250px'});observer.observe(node);return()=>observer.disconnect();},[expanded,editing,cursor,loading,pending,error]);
+  function valid(d:Draft,entry?:Entry){
+    if(d.error||d.locked)return false;
+    if(d.type==='file')return d.file?d.fileReady:!!entry;
+    if(!d.text.trim())return false;
+    if(d.type==='link'){try{linkUrl(d.text.trim());}catch{return false;}}
+    return true;
   }
-  async function remove(entry:Entry){if(!writable||busy||loading||!window.confirm('删除这条补充内容？'))return;const g=generation.current;setBusy(true);setError('');try{await apiRequest(root+'/'+encodeURIComponent(entry.id),{method:'DELETE',body:JSON.stringify({version:entry.version})});if(g===generation.current){setEntries(old=>old.filter(o=>o.id!==entry.id));toast('已删除');}}catch(e){if(g===generation.current)setError(fail(e));}finally{if(g===generation.current)setBusy(false);}}
-  async function download(entry:Entry){if(busy||loading||entry.type!=='file'||typeof entry.value==='string'||!('fileId' in entry.value))return;const g=generation.current;setBusy(true);setError('');try{
+  function change(key:string,entry:Entry|undefined,patch:Partial<Draft>){
+    const current=draftsRef.current[key]??(entry?asDraft(entry):undefined);
+    if(!current||current.locked)return;
+    const next={...current,...patch,error:undefined};
+    putDraft(key,next);
+  }
+  async function uploadFile(file:File,g:number){
+    if(file.size<1||file.size>100*1024*1024)throw new Error('请选择不超过 100 MiB 的文件');
+    const ensure=()=>{if(g!==generation.current||!writableRef.current)throw new Error('已离开当前内容或写权限不可用');};
+    const mime=file.type||'application/octet-stream';
+    const upload=await apiRequest<Upload>(root+'/file-uploads',post({name:file.name,contentType:mime,size:file.size}));
+    if(upload.destination!=='native'||upload.upload.method!=='PUT'||!/^upl_[a-f0-9]{32}$/u.test(upload.id)||upload.upload.headers['content-type']!==mime)throw new Error('文件上传协议不匹配');
+    ensure();
+    const put=await fetch(signedR2(upload.upload.url),{method:'PUT',body:file,headers:{'content-type':mime},credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});
+    if(!put.ok)throw new Error('文件传输失败');
+    ensure();
+    const info=await apiRequest<{id:string}>(root+'/file-uploads/'+upload.id+'/complete',{method:'POST'});
+    if(!/^fil_[a-f0-9]{32}$/u.test(info.id))throw new Error('文件完成响应无效');
+    ensure();return {fileId:info.id};
+  }
+  async function saveNext(){
+    if(!writableRef.current||loading||mutation.current||paging.current)return;
+    const item=Object.entries(draftsRef.current).find(([key,d])=>valid(d,entriesRef.current.find(e=>rowKey(e)===key)));
+    if(!item||!begin())return;
+    const [key,d]=item,entry=entriesRef.current.find(e=>rowKey(e)===key),g=generation.current;
+    setSaving(key);
+    try{
+      const label=d.title.trim()||null;
+      let value:unknown=d.type==='text'?d.text:d.type==='link'?{url:linkUrl(d.text.trim())}:undefined;
+      if(d.file)value=await uploadFile(d.file,g);
+      if(g!==generation.current||!writableRef.current)throw new Error('已离开当前内容或写权限不可用');
+      const fields:Record<string,unknown>={};
+      if(!entry||label!==entry.title)fields.title=label;
+      if(value!==undefined&&(!entry||d.type==='file'||JSON.stringify(value)!==JSON.stringify(entry.value)))fields.value=value;
+      let saved=entry;
+      if(!entry)saved=await apiRequest<Entry>(root,post({type:d.type,...fields,sortOrder:nextContentOrder(entriesRef.current)}));
+      else if(Object.keys(fields).length)saved=await apiRequest<Entry>(root+'/'+encodeURIComponent(entry.id),{method:'PATCH',body:JSON.stringify({version:entry.version,...fields})});
+      if(g!==generation.current)return;
+      if(!saved||!saved.id||!Number.isInteger(saved.version))throw new Error('保存结果无法确认');
+      replaceEntries([...entriesRef.current.filter(e=>e.id!==saved!.id),{...saved,localKey:key}]);
+      const latest=draftsRef.current[key];
+      // A response acknowledges exactly the captured draft, never newer keystrokes.
+      if(latest===d)clearDraft(key);
+      else if(latest&&d.file&&latest.file===d.file)putDraft(key,{...latest,file:null,fileReady:false});
+    }catch(e){
+      if(g===generation.current){
+        if(authority(e)){denied();setError(fail(e));}
+        else{
+          const latest=draftsRef.current[key];
+          const locked=!(e instanceof ApiError)||!e.status||e.status>=500||e.status===409;
+          if(latest)putDraft(key,{...latest,error:locked?'保存结果未确认或内容已被修改；请保留输入并核对后刷新，不能直接重复提交。':fail(e),locked});
+        }
+      }
+    }finally{if(g===generation.current){end();setSaving(null);}}
+  }
+  // Debounce all pending block edits; serialize mutations and rebase on the
+  // acknowledged entry version before sending any subsequent edit.
+  useEffect(()=>{
+    if(!editing||!writable||loading||busy||saving||!dirty)return;
+    const timer=window.setTimeout(()=>void saveNext(),650);
+    return()=>window.clearTimeout(timer);
+  },[drafts,editing,writable,loading,busy,saving,dirty]);
+  function discard(key:string){
+    if(mutation.current||!window.confirm('放弃这条未保存的修改？'))return;
+    const locked=draftsRef.current[key]?.locked;
+    clearDraft(key);
+    if(locked){setError('请核对服务器上的内容后再继续编辑。');if(!Object.keys(draftsRef.current).length)refresh();}
+  }
+  function add(type:Entry['type']){
+    if(!writable||loading||mutation.current||cursor||error)return;
+    putDraft('new:'+crypto.randomUUID(),blank(type));
+  }
+  async function remove(entry:Entry){
+    if(!writable||pending||loading||!window.confirm('删除这条内容？')||!begin())return;
+    const g=generation.current;setBusy(true);setError('');
+    try{await apiRequest(root+'/'+encodeURIComponent(entry.id),{method:'DELETE',body:JSON.stringify({version:entry.version})});if(g===generation.current){replaceEntries(entriesRef.current.filter(o=>o.id!==entry.id));toast('已删除');}}
+    catch(e){if(g===generation.current){if(authority(e))denied();setError(fail(e)+'；请刷新核对。');}}finally{if(g===generation.current){end();setBusy(false);}}
+  }
+  async function reorder(source:string,target:string,after:boolean){
+    if(!writable||pending||loading||cursor||error||!begin())return;
+    const g=generation.current;setBusy(true);
+    try{
+      const plan=contentReorderPlan(entriesRef.current,source,target,after);
+      for(const step of plan){
+        if(g!==generation.current||!writableRef.current)return;
+        const saved=await apiRequest<Entry>(root+'/'+encodeURIComponent(step.id),{method:'PATCH',body:JSON.stringify({version:step.version,sortOrder:step.sortOrder})});
+        if(g!==generation.current)return;
+        const old=entriesRef.current.find(e=>e.id===saved.id);
+        replaceEntries([...entriesRef.current.filter(e=>e.id!==saved.id),{...saved,localKey:old?.localKey}]);
+      }
+    }catch(e){if(g===generation.current){if(authority(e))denied();setError('排序未完全确认；已成功的修改会保留。请刷新核对后再排序。'+fail(e));}}
+    finally{if(g===generation.current){end();setBusy(false);}}
+  }
+  const canReorder=editing&&writable&&!pending&&!loading&&!cursor&&!error;
+  function startDrag(e:PointerEvent<HTMLButtonElement>,source:string){
+    if(!canReorder||e.button!==0)return;
+    e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
+    const next={source,target:source,after:false};dragRef.current=next;setDrag(next);
+  }
+  function moveDrag(e:PointerEvent<HTMLButtonElement>){
+    const current=dragRef.current;if(!current)return;
+    const node=document.elementFromPoint(e.clientX,e.clientY)?.closest<HTMLElement>('[data-content-entry]');
+    const target=node?.dataset.contentEntry;
+    if(target&&node){const rect=node.getBoundingClientRect();const next={source:current.source,target,after:e.clientY>rect.top+rect.height/2};dragRef.current=next;setDrag(next);}
+    if(e.clientY<60)window.scrollBy(0,-20);else if(e.clientY>window.innerHeight-60)window.scrollBy(0,20);
+  }
+  function stopDrag(commit:boolean){
+    const current=dragRef.current;dragRef.current=null;setDrag(null);
+    if(commit&&current&&current.source!==current.target)void reorder(current.source,current.target,current.after);
+  }
+  async function download(entry:Entry){if(busy||loading||entry.type!=='file'||typeof entry.value==='string'||!('fileId' in entry.value))return;const g=generation.current;try{
     const result=await apiRequest<FileInfo>(root+'/'+encodeURIComponent(entry.id)+'/file-download',{method:'POST'});
     if(result.id!==entry.value.fileId)throw new Error('文件响应不匹配');
     const res=await fetch(signedR2(result.url),{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store'});
     if(!res.ok)throw new Error('文件下载失败');const blob=await res.blob();if(g!==generation.current)return;
     const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=entry.value.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  }catch(e){if(g===generation.current)setError(fail(e));}finally{if(g===generation.current)setBusy(false);}}
-  function edit(entry:Entry){setError('');setDraft({entry,type:entry.type,title:entry.title??'',text:typeof entry.value==='string'?entry.value:'url' in entry.value?entry.value.url:'',file:null});}
-  return <Card className="space-y-3 p-5"><div className="flex items-center justify-between gap-2"><button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left font-semibold" aria-expanded={expanded} onClick={()=>{setExpanded(v=>!v);setStarted(true);}}><FileText className="size-4 text-stone-500"/>{title}{expanded?<ChevronUp className="ml-auto size-4"/>:<ChevronDown className="ml-auto size-4"/>}</button>{expanded&&<RefreshButton label="刷新补充内容" loading={loading} disabled={busy||!!draft} onRefresh={refresh}/>}{expanded&&writable&&<Button variant="ghost" disabled={busy||!!draft} onClick={()=>setEditing(v=>!v)}>{editing?'完成':<><Pencil className="size-4"/>编辑</>}</Button>}</div>
-    {expanded&&<><div className="space-y-5 text-sm leading-7">{entries.map(entry=><article key={entry.id} className="min-w-0 space-y-2">
-      {entry.title&&<h3 className="break-words font-semibold">{entry.title}</h3>}
-      {entry.type==='text'&&typeof entry.value==='string'&&<p className="whitespace-pre-wrap break-words">{entry.value}</p>}
-      {entry.type==='link'&&typeof entry.value!=='string'&&'url'in entry.value&&/^https?:\/\//i.test(entry.value.url)&&<a className="flex items-center gap-2 break-all text-emerald-700" href={entry.value.url} target="_blank" rel="noopener noreferrer"><LinkIcon className="size-4 shrink-0"/>{entry.value.url}</a>}
-      {entry.type==='file'&&typeof entry.value!=='string'&&'fileId'in entry.value&&<>{imageTypes.has(entry.value.contentType)&&<ContentImage key={entry.id+':'+entry.version} root={root} entry={entry}/>}<button type="button" disabled={busy} onClick={()=>void download(entry)} className="flex w-full items-center gap-3 rounded-xl bg-stone-50 p-3 text-left"><FileText className="size-5 shrink-0 text-stone-500"/><span className="min-w-0 flex-1 break-words">{entry.value.name}</span><Download className="size-4 shrink-0 text-stone-500"/></button></>}
-      {editing&&writable&&<div className="flex justify-end gap-1"><Button variant="ghost" disabled={busy||loading||!!draft} onClick={()=>edit(entry)}>编辑</Button><Button variant="ghost" disabled={busy||loading||!!draft} onClick={()=>void remove(entry)}>删除</Button></div>}
-    </article>)}</div>
-    {error&&!draft&&<div role="alert" className="text-sm text-amber-800">{error} <Button variant="ghost" disabled={busy||loading} onClick={refresh}>重试</Button></div>}
+  }catch(e){if(g===generation.current){if(authority(e))denied();setError(fail(e));}}}
+  const blocks=[...entries.map(entry=>({key:rowKey(entry),entry:entry as Entry|undefined})),...Object.keys(drafts).filter(key=>!entries.some(e=>rowKey(e)===key)).map(key=>({key,entry:undefined}))];
+  const savingLabel=saving||busy?'正在保存…':dirty?'有未保存修改':'已保存';
+  return <Card className="space-y-3 p-5"><div className="flex items-center justify-between gap-2"><button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left font-semibold" aria-expanded={expanded} disabled={pending} onClick={()=>{setExpanded(v=>!v);setStarted(true);}}><FileText className="size-4 text-stone-500"/>{title}{expanded?<ChevronUp className="ml-auto size-4"/>:<ChevronDown className="ml-auto size-4"/>}</button>{expanded&&<RefreshButton label={'刷新'+title} loading={loading} disabled={pending} onRefresh={refresh}/>}{expanded&&writable&&<Button variant="ghost" disabled={loading||pending} onClick={()=>setEditing(v=>!v)}>{editing?'完成':<><Pencil className="size-4"/>编辑</>}</Button>}</div>
+    {expanded&&<>{editing&&<div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500"><span>直接编辑，自动保存 · 此处不加密，请勿录入敏感信息</span><span role="status" aria-live="polite" className={dirty?'text-amber-700':''}>{savingLabel}</span></div>}
+    <div className="space-y-3 text-sm leading-7">{blocks.map(({key,entry},index)=>{
+      const d=drafts[key]??(entry?asDraft(entry):undefined);if(!d)return null;
+      const inline=editing&&writable;
+      const marker=entry&&drag?.target===entry.id&&drag.source!==entry.id?(drag.after?' border-b-2 border-b-emerald-500':' border-t-2 border-t-emerald-500'):'';
+      const file=entry&&typeof entry.value!=='string'&&'fileId'in entry.value?entry.value:null;
+      return <article key={key} data-content-entry={entry?.id} className={'group relative flex min-w-0 gap-1 rounded-md '+marker+(inline?' hover:bg-stone-50':'')}>
+        {inline&&entry&&<div className="flex shrink-0 flex-col items-center gap-1 pt-1">
+          <button type="button" aria-label="拖动排序" title="拖动排序" disabled={!canReorder} className="touch-none cursor-grab rounded p-1 text-stone-400 hover:bg-stone-100 disabled:cursor-default disabled:opacity-30" onPointerDown={e=>startDrag(e,entry.id)} onPointerMove={moveDrag} onPointerUp={()=>stopDrag(true)} onPointerCancel={()=>stopDrag(false)} onLostPointerCapture={()=>stopDrag(false)}><GripVertical className="size-4"/></button>
+          <button type="button" aria-label="上移" disabled={!canReorder||index===0} className="rounded p-1 text-stone-400 disabled:opacity-30" onClick={()=>{const target=entries[index-1];if(target)void reorder(entry.id,target.id,false);}}><ArrowUp className="size-3"/></button>
+          <button type="button" aria-label="下移" disabled={!canReorder||index===entries.length-1} className="rounded p-1 text-stone-400 disabled:opacity-30" onClick={()=>{const target=entries[index+1];if(target)void reorder(entry.id,target.id,true);}}><ArrowDown className="size-3"/></button>
+        </div>}
+        <div className="min-w-0 flex-1 space-y-1">
+          {inline?<input aria-label="内容标题" placeholder="标题（选填）" className={field+' font-semibold'} maxLength={160} value={d.title} disabled={busy||d.locked||saving===key&&d.type==='file'} onChange={e=>change(key,entry,{title:e.target.value})}/>:entry?.title&&<h3 className="break-words font-semibold">{entry.title}</h3>}
+          {inline&&d.type!=='file'?<textarea aria-label={d.type==='link'?'链接地址':'内容'} autoFocus={!entry} placeholder={d.type==='link'?'https://…':'输入内容…'} className={field+' min-h-10 resize-y [field-sizing:content]'} rows={d.type==='link'?1:2} maxLength={d.type==='link'?2048:20000} value={d.text} disabled={busy||d.locked} onChange={e=>change(key,entry,{text:e.target.value})}/>:<>
+            {entry?.type==='text'&&typeof entry.value==='string'&&<p className="whitespace-pre-wrap break-words">{entry.value}</p>}
+            {entry?.type==='link'&&typeof entry.value!=='string'&&'url'in entry.value&&/^https?:\/\//i.test(entry.value.url)&&<a className="flex items-center gap-2 break-all text-emerald-700" href={entry.value.url} target="_blank" rel="noopener noreferrer"><LinkIcon className="size-4 shrink-0"/>{entry.value.url}</a>}
+          </>}
+          {entry&&file&&<>{imageTypes.has(file.contentType)&&<ContentImage key={entry.id+':'+file.fileId} root={root} entry={entry}/>}<button type="button" disabled={busy} onClick={()=>void download(entry)} className="flex w-full items-center gap-3 rounded-xl bg-stone-50 p-3 text-left"><FileText className="size-5 shrink-0 text-stone-500"/><span className="min-w-0 flex-1 break-words">{file.name}</span><Download className="size-4 shrink-0 text-stone-500"/></button></>}
+          {inline&&d.type==='file'&&<><FileUploadField label={entry?'替换文件':'选择文件'} files={d.file?[d.file]:[]} disabled={busy||saving===key||d.locked} onChange={files=>change(key,entry,{file:files[0]??null,fileReady:false})}/>{d.file&&!d.fileReady&&<Button disabled={busy||!!saving||d.locked} onClick={()=>change(key,entry,{fileReady:true})}>上传并保存</Button>}</>}
+          {drafts[key]&&<div className="flex flex-wrap items-center gap-2 text-xs text-stone-500"><span role="status">{saving===key?'正在保存…':d.error?d.error:valid(d,entry)?'等待保存…':'尚未完成内容'}</span>{d.error&&!d.locked&&<Button variant="ghost" disabled={!!saving||busy} onClick={()=>change(key,entry,{error:undefined})}>重试</Button>}<Button variant="ghost" disabled={!!saving||busy} onClick={()=>discard(key)}>放弃修改</Button></div>}
+        </div>
+        {inline&&entry&&!drafts[key]&&<Button variant="ghost" size="icon" aria-label="删除内容" disabled={pending||loading} onClick={()=>void remove(entry)}><Trash2 className="size-4"/></Button>}
+      </article>;
+    })}</div>
+    {error&&<div role="alert" className="text-sm text-amber-800">{error} <Button variant="ghost" disabled={pending||loading} onClick={refresh}>刷新核对</Button></div>}
     {loading&&<div className="space-y-2 animate-pulse"><div className="h-3 w-3/4 rounded bg-stone-100"/><div className="h-3 w-1/2 rounded bg-stone-100"/></div>}
-    {!loading&&!error&&!entries.length&&<p className="text-sm text-stone-500">暂无补充内容</p>}
-    {cursor&&<div ref={sentinel}><Button variant="ghost" disabled={loading||busy} onClick={()=>void more()}>加载更多</Button></div>}
-    {editing&&writable&&<><p className="text-xs text-stone-500">此处内容不加密，请勿录入敏感信息。</p><Button disabled={busy||loading||!!draft||!!error} onClick={()=>{setError('');setDraft(blank());}}><Plus className="size-4"/>添加内容</Button></>}
+    {!loading&&!error&&!blocks.length&&<p className="text-sm text-stone-500">暂无{title}</p>}
+    {cursor&&<div ref={sentinel}><Button variant="ghost" disabled={loading||pending} onClick={()=>void more()}>加载更多</Button>{editing&&<span className="text-xs text-stone-500">加载全部内容后可拖动排序、在末尾添加</span>}</div>}
+    {editing&&writable&&<div className="flex flex-wrap gap-1 border-t border-stone-100 pt-2">{([['text','文字'],['link','链接'],['file','文件 / 图片']] as const).map(([type,label])=><Button key={type} variant="ghost" disabled={busy||!!saving||loading||!!cursor||!!error} onClick={()=>add(type)}><Plus className="size-4"/>{label}</Button>)}</div>}
     </>}
-    {draft&&<RecordEditorModal title={draft.entry?'编辑补充内容':'添加补充内容'} busy={busy} onClose={()=>{setDraft(null);setError('');}} onSubmit={save} error={error} submitDisabled={loading||!writable}><label className={label}>类型<select className={field} disabled={!!draft.entry||busy} value={draft.type} onChange={e=>setDraft({...draft,type:e.target.value as Entry['type'],text:'',file:null})}><option value="text">文字</option><option value="link">链接</option><option value="file">文件 / 图片</option></select></label><label className={label}>标题<input className={field} maxLength={160} value={draft.title} disabled={busy} onChange={e=>setDraft({...draft,title:e.target.value})}/></label>
-    {draft.type==='file'?<div className="space-y-2"><p className={label}>文件</p>{draft.entry&&typeof draft.entry.value!=='string'&&'name' in draft.entry.value&&<p className="text-xs text-stone-500">当前文件：{draft.entry.value.name}（不选新文件则保留）</p>}<FileUploadField label="选择补充内容文件" files={draft.file?[draft.file]:[]} disabled={busy} onChange={files=>setDraft({...draft,file:files[0]??null})}/></div>:<label className={label}>{draft.type==='link'?'链接地址':'内容'}<textarea className="min-h-20 w-full rounded-xl border border-stone-200 p-3 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" maxLength={draft.type==='link'?2048:20000} disabled={busy} value={draft.text} onChange={e=>setDraft({...draft,text:e.target.value})}/></label>}
-    </RecordEditorModal>}
   </Card>;
 }
