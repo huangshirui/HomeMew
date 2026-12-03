@@ -15,7 +15,7 @@ test('normal page refresh actions reuse the task-style toolbar icon',()=>{
     assert.doesNotMatch(source,/aria-label="刷新"[^>]*onClick|>\s*刷新\s*<\/Button>/,name);
   }
   const content=read('./src/components/record-content.tsx');
-  assert.match(content,/<RefreshButton label="刷新补充内容"/);
+  assert.match(content,/<RefreshButton label=\{'刷新'\+title\}/);
   const inventory=read('./src/pages/inventory-page.tsx');
   assert.match(inventory,/<Tabs label="物品详情"[^\n]*<RefreshButton/);
   assert.match(inventory,/<PageHeader[\s\S]*?<\/PageHeader>\s*\{space&&!recordId&&[^\n]*<RefreshButton/);
