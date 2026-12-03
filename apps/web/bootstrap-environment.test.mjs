@@ -7,7 +7,8 @@ const config = JSON.parse(readFileSync(new URL('./wrangler.production.jsonc', im
 
 test('Web bootstrap has no query-specific staging warning or environment switch', () => {
   assert.match(boot, /createRoot\(root\)\.render\(/);
-  assert.match(boot, /<BrowserRouter>/);
+  assert.match(boot, /createBrowserRouter\(\[\{path:'\*',element:<App \/>\}\]\)/);
+  assert.match(boot, /<RouterProvider router=\{router\} \/>/);
   assert.doesNotMatch(boot, /searchParams|URLSearchParams|retiredStagingUrl|env=staging|旧测试入口已停用/);
 });
 

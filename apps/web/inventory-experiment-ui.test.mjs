@@ -107,11 +107,11 @@ test('inventory inherits HomeMew mobile header and on-demand filters',()=>{
   assert.match(page, /\/inventory\?view=types/);
   assert.match(page, /<RefreshButton loading=\{loading\|\|list.loading\|\|list.more\} disabled=\{busy\|\|taskBusy\|\|!!draft\} onRefresh=\{refresh\}/);
 });
-test('inventory, Content and encrypted editors share responsive host modal',()=>{
+test('inventory and encrypted editors share responsive host modal',()=>{
   const wrapper=read('./src/components/ui/record-editor-modal.tsx');
   assert.match(wrapper,/<FormDrawer/);
   const modal=read('./src/components/ui/form-drawer.tsx');
-  for(const source of [page,content,encrypted]){
+  for(const source of [page,encrypted]){
     assert.match(source, /<RecordEditorModal/);
     assert.doesNotMatch(source, /<form className=/);
   }
@@ -180,7 +180,7 @@ test('Content is reusable, collapsed by default, incrementally paged and lazily 
   assert.match(content,/loading="lazy"/);
   assert.match(content,/URL.revokeObjectURL/);
   assert.match(content,/editing&&writable/);
-  assert.match(content,/setEntries\(old=>ordered\(\[\.\.\.old.filter/);
+  assert.match(content,/replaceEntries\(\[\.\.\.entriesRef\.current\.filter/);
   assert.doesNotMatch(content,/managed_thing|credential_profile/);
 });
 test('Toast is global, transient and shared by inventory and Content',()=>{
@@ -211,4 +211,45 @@ test('maintenance plans use TaskPlan required recurrence and exact subject ident
   assert.match(page,/if\(!data.recurrence\)throw new Error/);
   assert.match(page,/<RecurrenceEditor required/);
   assert.match(read('./src/components/recurrence-editor.tsx'),/required\?<option value="" disabled>/);
+});
+
+
+test('Content is an inline editor with caller-owned title and no drawer',()=>{
+  assert.doesNotMatch(content,/RecordEditorModal|FormDrawer/);
+  assert.match(content,/title='补充内容'/);
+  assert.match(page,/<RecordContent[^>]*title="其它信息"/);
+  assert.match(content,/editing&&writable/);
+  assert.match(content,/placeholder="标题（选填）"/);
+  assert.match(content,/onChange=\{e=>change\(key,entry,\{text:e.target.value\}\)\}/);
+  assert.match(content,/FileUploadField/);
+  assert.match(content,/上传并保存/);
+});
+test('Content serializes versioned auto saves and protects unsaved changes',()=>{
+  assert.match(content,/window.setTimeout\(\(\)=>void saveNext\(\),650\)/);
+  assert.match(content,/mutation.current\|\|paging.current/);
+  assert.match(content,/!composing.current.has\(key\)/);
+  assert.match(content,/version:entry.version,\.\.\.fields/);
+  assert.match(content,/if\(latest===d\)clearDraft\(key\)/);
+  assert.match(content,/e.status>=500\|\|e.status===409/);
+  assert.match(content,/if\(!current\|\|current.locked/);
+  assert.match(content,/markContentPending\(owner.current/);
+  assert.match(content,/disabled=\{pending\} onRefresh=\{refresh\}/);
+  assert.match(content,/if\(Object.keys\(draftsRef.current\).length\|\|mutation.current\)return/);
+  assert.doesNotMatch(content,/localStorage|sessionStorage|sendBeacon/);
+  const pending=read('./src/lib/content-pending.ts');
+  assert.match(pending,/addEventListener\('beforeunload'/);
+  assert.match(pending,/removeEventListener\('beforeunload'/);
+  assert.match(read('./src/components/content-navigation-guard.tsx'),/useBlocker/);
+  assert.match(read('./src/main.tsx'),/createBrowserRouter/);
+  assert.match(read('./src/app.tsx'),/<ContentNavigationGuard/);
+  assert.match(read('./src/components/household-provider.tsx'),/if\(!confirmContentLeave\(\)\)return/);
+});
+test('Content drag order uses per-entry versions and only a completely loaded list',()=>{
+  assert.match(content,/contentReorderPlan\(entriesRef.current,source,target,after\)/);
+  assert.match(content,/version:step.version,sortOrder:step.sortOrder/);
+  assert.match(content,/const canReorder=editing&&writable&&!pending&&!loading&&!cursor&&!error/);
+  assert.match(content,/onPointerDown=\{e=>startDrag\(e,entry.id\)\}/);
+  assert.match(content,/aria-label="上移"/);
+  assert.match(content,/aria-label="下移"/);
+  assert.match(content,/排序未完全确认/);
 });

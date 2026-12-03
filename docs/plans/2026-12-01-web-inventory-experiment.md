@@ -94,3 +94,8 @@ Supersedes the earlier editable-status / PATCH and active-category wording above
 - ManagedThing actions by state: active: deactivate, mark-lost, dispose, retire; inactive: activate, mark-lost, dispose, retire; lost: recover, retire; disposed/retired: no lifecycle actions. TaskPlan: active: pause, retire; paused: resume, retire; retired: none. Use existing action/menu and confirmation patterns, no implicit cross-model updates. Recurrence remains platform-owned; existing tasks are not automatically deleted. LifeSpace #685 is deferred.
 - ThingType v3 has no status, default, filter or actions. All readable existing types are eligible for initial classification; no enable/disable control. Existing classified assignments, profile mapping and delete restrictions remain unchanged.
 - This is a Web-only consumer candidate. Preview real authenticated CRUD, action/guard/conflict/permission and recurrence acceptance remain required after exact-head CI; Production has independent model publication/access and deployment gates.
+
+
+## 2026-12-03 · Shared inline Content editor
+
+Owner requested Notion-like block reorder and inline add/edit/autosave. Inventory passes title="其它信息" to the model-independent RecordContent, with generic default unchanged. The shared component replaces its former drawer with inline text/link/title controls and explicit inline file upload; versioned debounce, pending guards and sortOrder allocation follow the Host UX Contract addendum. Core already supports per-entry version and sortOrder; no platform change or new persistence. Preview real interaction/failure tests and independent production gate remain required.

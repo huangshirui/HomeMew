@@ -1,3 +1,4 @@
+import { confirmContentLeave } from '../lib/content-pending';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
 import { apiRequest } from '../lib/api-client';
 
@@ -128,6 +129,7 @@ export function HouseholdProvider({ children }: PropsWithChildren) {
 
   const setCurrentFamilyId = useCallback((familyId: string) => {
     if (!families.some((family) => family.id === familyId) || currentFamilyId === familyId) return;
+    if(!confirmContentLeave())return;
     setCurrentFamilyIdState(familyId);
     setMembers([]);
     rememberFamilyId(familyId);

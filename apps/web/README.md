@@ -364,3 +364,7 @@ The accepted correction in `docs/decisions/2026-10-26-unified-access-account-lin
 ### Shared Web UX Contract / 公共体验规范
 
 All new and dynamically generated Web pages must follow [Host UX Contract](../../docs/decisions/2026-12-01-web-host-ux-contract.md). Reuse shared Tabs/SegmentedControl, cursor-list loading, modal, Toast, encrypted-field labels, and RecordContent rather than styling separate equivalents. Inventory is the initial reference for paginated risk/date/name sorting and compact expiry shortcuts. Existing older list/directory implementations are migrated separately; no Mini contract change.
+
+
+### Shared Content editor / 公共内容编辑器（2026-12-03）
+RecordContent supports in-place blocks, debounced versioned saves, pointer/keyboard sorting and an explicit inline file upload. The router uses createBrowserRouter/RouterProvider with the existing App routes so a single pending-content navigation blocker can cover SPA navigation; browser unload and family switching also warn for unsaved content. Drafts remain in memory. See the Host UX Contract for scope and failure semantics.

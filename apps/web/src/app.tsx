@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { ContentNavigationGuard } from './components/content-navigation-guard';
 import { ToastProvider } from './components/ui/toast';
 import { ActivityReporter } from './components/activity-reporter';
 import { AppShell } from './components/app-shell';
@@ -22,6 +23,7 @@ import { WishesPage } from './pages/wishes-page';
 export function App() {
   return (
     <SessionGate>
+      <ContentNavigationGuard />
       <ActivityReporter />
       <ToastProvider>
       <HouseholdProvider>
