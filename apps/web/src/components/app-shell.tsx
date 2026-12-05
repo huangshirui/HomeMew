@@ -122,17 +122,15 @@ function MobileFamilyIdentity() {
   }, [open]);
 
   return (
-    <div ref={root} className="relative min-w-0 max-w-28">
+    <div ref={root} className="relative w-10">
       <button type="button" aria-label={`当前家庭：${currentFamily?.name || '暂无家庭'}，查看家庭与成员`}
         title={currentFamily?.name || '暂无家庭'}
         aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(value => !value)}
-        className="flex h-10 w-full min-w-0 items-center gap-1.5 rounded-xl px-0.5 text-left outline-none transition hover:bg-stone-100 focus-visible:ring-2 focus-visible:ring-emerald-500">
+        className="flex size-10 items-center justify-center rounded-xl outline-none transition hover:bg-stone-100 focus-visible:ring-2 focus-visible:ring-emerald-500">
         <Avatar src={currentFamily ? familyAvatarSource(currentFamily.id, currentFamily.avatarUrl) : null}
           alt={currentFamily ? `${currentFamily.name}家庭Logo` : '家庭Logo'}
           fallback={currentFamily?.name || '家'}
           className="size-7 shrink-0 rounded-lg bg-amber-100 text-[11px] text-amber-800" />
-        <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-stone-800">{currentFamily?.name || '暂无家庭'}</span>
-        <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-stone-500" />
       </button>
       {open ? (
         <div id={panelId} className="absolute left-0 top-[calc(100%+0.375rem)] z-50 w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-stone-200 bg-white p-3 shadow-xl" aria-label="家庭切换与成员">
