@@ -20,7 +20,7 @@ import { apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
 import { queryModelRecords, type CanonicalQueryFilter } from '../lib/canonical-query';
 
-type TaskRecord = {
+export type TaskRecord = {
   id: string;
   spaceId: string;
   modelKey: 'task';
@@ -61,7 +61,7 @@ function messageOf(cause: unknown, fallback: string) {
   return householdErrorMessage(cause, fallback);
 }
 
-function draftFromTask(task: TaskRecord): TaskDraft {
+export function draftFromTask(task: TaskRecord): TaskDraft {
   return {
     name: task.name,
     icon: iconDraftFor(task.presentation?.icon),
@@ -455,7 +455,7 @@ export function TaskEditor({
   onChange,
   onClose,
   onSave,
-  onDelete,
+  onDelete, error,
 }: {
   draft: TaskDraft;
   spaceId: string;
@@ -467,6 +467,7 @@ export function TaskEditor({
   onClose: () => void;
   onSave: (event: FormEvent) => void;
   onDelete?: () => void;
+  error?: string;
 }) {
   const readOnly = !canWrite;
   const set = <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) => onChange({ ...draft, [key]: value });
@@ -480,7 +481,7 @@ export function TaskEditor({
   return (
     <FormDrawer title={editing ? (readOnly ? '待办详情' : '编辑待办') : '新建待办'} busy={saving} onClose={onClose} onSubmit={onSave} footer={<div className="flex flex-wrap items-center justify-between gap-3">
           <div>{onDelete && canWrite ? <Button variant="ghost" disabled={saving} onClick={onDelete}><Trash2 className="size-4" /> 删除</Button> : null}</div>
-          <div className="flex gap-2">
+          {error ? <p role="alert" className="w-full text-sm text-red-700">{error}</p> : null}<div className="flex gap-2">
             <Button variant="secondary" disabled={saving} onClick={onClose}>{readOnly ? '关闭' : '取消'}</Button>
             {!readOnly ? <Button type="submit" variant="primary" disabled={saving}>{saving ? '保存中…' : '保存'}</Button> : null}
           </div>

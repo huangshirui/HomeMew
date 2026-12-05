@@ -27,9 +27,9 @@ import { apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
 import { queryModelRecords, type CanonicalQuery, type CanonicalQueryFilter } from '../lib/canonical-query';
 
-type ModelKey = 'activity' | 'goal' | 'anniversary' | 'habit';
+export type ModelKey = 'activity' | 'goal' | 'anniversary' | 'habit';
 type Status = LifecycleStatus;
-type DomainRecord = {
+export type DomainRecord = {
   id: string; spaceId: string; version: number; name: string; description?: string | null; createdAt?: string;
   presentation?: { icon?: RecordIcon | null }; status?: Status;
   attendeePersonIds?: string[]; subjectPersonIds?: string[]; personIds?: string[];
@@ -39,7 +39,7 @@ type DomainRecord = {
   lastCheckInDate?: string | null;
   computed?: { checkIn?: { today: string; streakDays: number; checkedInToday: boolean } };
 };
-type Draft = {
+export type Draft = {
   name: string; description: string; icon: RecordIconDraft; initialStatus: ActivityStatus;
   personIds: string[]; subjectPersonId: string; intervalDays: number;
   startDate: string; endDate: string; targetDate: string;
@@ -61,7 +61,7 @@ const blank = (): Draft => ({
   name: '', description: '', icon: emptyIconDraft(), initialStatus: 'active', personIds: [], subjectPersonId: '',
   intervalDays: 1, startDate: '', endDate: '', targetDate: '', month: '', day: '', year: '',
 });
-function draftFor(record: DomainRecord, key: ModelKey): Draft {
+export function draftFor(record: DomainRecord, key: ModelKey): Draft {
   return {
     name: record.name, description: record.description ?? '', icon: iconDraftFor(record.presentation?.icon), initialStatus: 'active',
     personIds: key === 'activity' ? record.attendeePersonIds ?? [] : key === 'goal' ? record.subjectPersonIds ?? [] : record.personIds ?? [],
@@ -79,7 +79,7 @@ export function validateAnniversary(month: number, day: number, year: number | n
   const date = new Date(Date.UTC(validationYear, month - 1, day));
   return date.getUTCFullYear() === validationYear && date.getUTCMonth() + 1 === month && date.getUTCDate() === day;
 }
-function payloadFor(key: ModelKey, draft: Draft, editing: boolean): Record<string, unknown> {
+export function payloadFor(key: ModelKey, draft: Draft, editing: boolean): Record<string, unknown> {
   if (!draft.name.trim()) throw new Error('请输入名称');
   const common = { name: draft.name.trim(), description: draft.description.trim() || null };
   if (key === 'activity') {
@@ -364,13 +364,39 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
         </Card>)}
       </div>}
     {!detailMode&&currentFamily&&<CursorListFooter loaded={list.loaded&&!list.error&&(records.length>0||list.cursor!==null)} hasMore={list.cursor!==null} loading={list.more} error={list.moreError} enabled={!list.loading&&!busy&&!draft} onMore={()=>void list.loadMore()}/>}
-    {draft && currentFamily ? <FormDrawer title={(editing?'编辑':'新建')+spec.title} busy={busy} onClose={()=>setDraft(null)} onSubmit={save} footer={<div className="flex flex-wrap items-center justify-end gap-2">
-          {editing && canManage(editing) ? <Button type="button" variant="ghost" disabled={busy} onClick={() => void remove(editing)}><Trash2 className="size-4" /> 删除</Button> : null}
-          <Button type="button" variant="secondary" disabled={busy} onClick={() => setDraft(null)}>取消</Button>
-          <Button type="submit" variant="primary" disabled={busy}>{busy ? '正在保存…' : '保存'}</Button>
-        </div>}>
+    {draft && currentFamily ? <DomainEditor modelKey={modelKey} spaceId={currentFamily.id} draft={draft} editing={editing}
+      members={members} busy={busy} canWrite={canCreate && (!editing || canManage(editing))} setDraft={setDraft}
+      onClose={()=>setDraft(null)} onSave={save} onDelete={editing && canManage(editing) ? () => void remove(editing) : undefined}/> : null}
+
+    {historyFor && currentFamily ? <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/45 sm:items-center sm:p-6" role="presentation"
+      onMouseDown={e => { if (e.target === e.currentTarget) {historyGeneration.current++;setHistoryLoading(false);setHistoryFor(null);} }}>
+      <div role="dialog" aria-modal="true" aria-label="打卡历史" className="max-h-[85dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl">
+        <div className="flex items-center justify-between"><h2 className="font-semibold">{historyFor.name} · 打卡历史</h2>
+          <Button variant="ghost" size="icon" onClick={() => {historyGeneration.current++;setHistoryLoading(false);setHistoryFor(null);}} aria-label="关闭"><X className="size-4" /></Button></div>
+        {historyError ? <p role="alert" className="text-sm text-red-600">{historyError}</p> : null}
+        {history.map(entry => <div key={entry.id} className="rounded-xl bg-stone-50 p-3 text-sm">{entry.checkedOn ?? entry.checkedOnDate ?? '日期未知'} {entry.recordedByNameSnapshot ? ' · ' + entry.recordedByNameSnapshot : ''}</div>)}
+        {!history.length && !historyLoading && !historyError ? <p className="text-sm text-stone-500">暂无打卡记录</p> : null}
+        {historyCursor ? <Button variant="secondary" disabled={historyLoading} onClick={() => void loadHistory(historyFor, historyCursor, true)}>加载更多</Button> : null}
+      </div>
+    </div> : null}
+  </div>;
+}
+
+/** Shared domain record form; container references use the same fields and validation. */
+export function DomainEditor({modelKey,spaceId,draft,editing,members,busy,canWrite,setDraft,onClose,onSave,onDelete,error}: {
+  modelKey:ModelKey;spaceId:string;draft:Draft;editing:DomainRecord|null;members:ReturnType<typeof useHousehold>['members'];
+  busy:boolean;canWrite:boolean;setDraft:import('react').Dispatch<import('react').SetStateAction<Draft|null>>;onClose:()=>void;
+  onSave:(event:FormEvent<HTMLFormElement>)=>void;onDelete?:()=>void;error?:string;
+}) {
+  const spec=settings[modelKey];
+  return <FormDrawer title={(editing?(canWrite?'编辑':'查看'):'新建')+spec.title} busy={busy} onClose={onClose} onSubmit={onSave} footer={<div className="flex flex-wrap items-center justify-end gap-2">
+    {error ? <p role="alert" className="w-full text-sm text-red-700">{error}</p> : null}
+    {onDelete && canWrite ? <Button type="button" variant="ghost" disabled={busy} onClick={onDelete}><Trash2 className="size-4" /> 删除</Button> : null}
+    <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>{canWrite?'取消':'关闭'}</Button>
+    {canWrite?<Button type="submit" variant="primary" disabled={busy}>{busy?'正在保存…':'保存'}</Button>:null}
+  </div>}><fieldset disabled={busy || !canWrite} className="min-w-0 space-y-4">
         <RecordTitleField label="名称 *" icon={draft.icon} onIconChange={icon => setDraft(d => d ? { ...d, icon } : d)}
-          spaceId={currentFamily.id} modelKey={modelKey as IconModel} recordId={editing?.id} original={editing?.presentation?.icon} disabled={busy}>
+          spaceId={spaceId} modelKey={modelKey as IconModel} recordId={editing?.id} original={editing?.presentation?.icon} disabled={busy || !canWrite}>
           <input className={inputClass} required maxLength={150} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} />
         </RecordTitleField>
         <label className={`${field} block`}>说明<textarea value={draft.description} maxLength={5000} onChange={e => setDraft({ ...draft, description: e.target.value })}
@@ -413,17 +439,5 @@ export function DomainPage({ modelKey }: { modelKey: ModelKey }) {
               onChange={e => setDraft({ ...draft, [modelKey === 'activity' ? 'endDate' : 'targetDate']: e.target.value })} /></label>
           </div>}
         </>}
-      </FormDrawer> : null}
-    {historyFor && currentFamily ? <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-950/45 sm:items-center sm:p-6" role="presentation"
-      onMouseDown={e => { if (e.target === e.currentTarget) {historyGeneration.current++;setHistoryLoading(false);setHistoryFor(null);} }}>
-      <div role="dialog" aria-modal="true" aria-label="打卡历史" className="max-h-[85dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl">
-        <div className="flex items-center justify-between"><h2 className="font-semibold">{historyFor.name} · 打卡历史</h2>
-          <Button variant="ghost" size="icon" onClick={() => {historyGeneration.current++;setHistoryLoading(false);setHistoryFor(null);}} aria-label="关闭"><X className="size-4" /></Button></div>
-        {historyError ? <p role="alert" className="text-sm text-red-600">{historyError}</p> : null}
-        {history.map(entry => <div key={entry.id} className="rounded-xl bg-stone-50 p-3 text-sm">{entry.checkedOn ?? entry.checkedOnDate ?? '日期未知'} {entry.recordedByNameSnapshot ? ' · ' + entry.recordedByNameSnapshot : ''}</div>)}
-        {!history.length && !historyLoading && !historyError ? <p className="text-sm text-stone-500">暂无打卡记录</p> : null}
-        {historyCursor ? <Button variant="secondary" disabled={historyLoading} onClick={() => void loadHistory(historyFor, historyCursor, true)}>加载更多</Button> : null}
-      </div>
-    </div> : null}
-  </div>;
+  </fieldset></FormDrawer>;
 }

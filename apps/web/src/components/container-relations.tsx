@@ -15,6 +15,7 @@ import { showScrollbarWhileScrolling } from '../components/ui/modal-behavior';
 import { apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
 import { queryModelRecords } from '../lib/canonical-query';
+import { RecordOpener, type OpenableModel, isOpenableModel } from './record-opener';
 import { RecordLifecycleMenu, type LifecycleAction, type LifecycleStatus } from './record-lifecycle-menu';
 
 type ContainerModel = 'activity' | 'goal' | 'habit';
@@ -169,6 +170,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
   const [tab, setTab] = useState<'overview' | 'events' | 'tasks' | 'more'>('overview');
   const [overviewOrder, setOverviewOrder] = useState<OverviewOrder>('asc');
   const [eventDraft, setEventDraft] = useState<EventDraft | null>(null);
+  const [opened, setOpened] = useState<{modelKey:OpenableModel;recordId:string}|null>(null);
   const [taskDraft, setTaskDraft] = useState<TaskDraft | null>(null);
   const [outgoing, setOutgoing] = useState<Relation[]>([]);
   const relationGeneration=useRef(0),relationBusy=useRef(false);
@@ -194,6 +196,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
   const [countdownName, setCountdownName] = useState('');
   const [countdownDate, setCountdownDate] = useState('');
   const [countdowns, setCountdowns] = useState<Record<string, Countdown>>({});
+  const [countdownRefresh,setCountdownRefresh]=useState(0);
   const relationsUrl = `${core(spaceId)}/semantic-relations`;
   useModalScrollLock(Boolean(eventDraft));
 
@@ -213,29 +216,30 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
     try{
       const [from,to]=await Promise.all([queryRelations('source',null),queryRelations('target',null)]);
       if(g!==relationGeneration.current)return;
-      setOutgoing(from.items);setOutCursor(from.nextCursor);setIncoming(to.items);setInCursor(to.nextCursor);
+      setOutgoing(from.items);setOutCursor(from.nextCursor);setIncoming(to.items);setInCursor(to.nextCursor);setCountdownRefresh(v=>v+1);
     }catch(cause){if(g===relationGeneration.current){if(isAuthorityError(cause)){setOutgoing([]);setIncoming([]);setOutCursor(null);setInCursor(null);setCountdowns({});}setError(explain(cause));}}
     finally{if(g===relationGeneration.current){relationBusy.current=false;setLoading(false);}}
   },[queryRelations]);
 
-  useEffect(()=>{setOutgoing([]);setIncoming([]);setOutCursor(null);setInCursor(null);setCountdowns({});void refreshRelations();return()=>{relationGeneration.current++;relationBusy.current=false;};},[refreshRelations]);
+  useEffect(()=>{setOpened(null);setOutgoing([]);setIncoming([]);setOutCursor(null);setInCursor(null);setCountdowns({});void refreshRelations();return()=>{relationGeneration.current++;relationBusy.current=false;};},[refreshRelations]);
 
+  const countdownIds = JSON.stringify(outgoing.filter(edge => edge.target.modelKey === 'day_record').slice(0, 12).map(edge=>edge.target.recordId));
   useEffect(() => {
     let cancelled = false;
     // Only fetch a small bounded set of linked Day Records for countdown cards.
-    const dayLinks = outgoing.filter(edge => edge.target.modelKey === 'day_record').slice(0, 12);
+    const dayLinks = JSON.parse(countdownIds) as string[];
     if (!dayLinks.length) { setCountdowns({}); return; }
-    void Promise.all(dayLinks.map(async edge => {
+    void Promise.all(dayLinks.map(async id => {
       try {
-        const day = await apiRequest<Countdown>(`${core(spaceId)}/models/day_record/records/${encodeURIComponent(edge.target.recordId)}`);
-        return { id: edge.target.recordId, day };
+        const day = await apiRequest<Countdown>(`${core(spaceId)}/models/day_record/records/${encodeURIComponent(id)}`);
+        return { id, day };
       } catch { return null; } // The relation is still visible even when a target detail cannot be projected.
     })).then(results => {
       if (!cancelled) setCountdowns(Object.fromEntries(results.filter((item): item is { id: string; day: Countdown } => Boolean(item))
         .map(item => [item.id, item.day])));
     });
     return () => { cancelled = true; };
-  }, [outgoing, spaceId]);
+  }, [countdownIds, spaceId, countdownRefresh]);
 
   async function moreRelations(direction:'source'|'target'){
     const cursor=direction==='source'?outCursor:inCursor;
@@ -520,7 +524,8 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
           <div className="flex items-center gap-2 rounded-xl bg-stone-50 px-3 py-2">
             <Link2 className="size-4 shrink-0 text-stone-400" />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium text-stone-800">{title}</div>
+              {isOpenableModel(target.modelKey) ? <button type="button" disabled={working} onClick={()=>setOpened({modelKey:target.modelKey as OpenableModel,recordId:target.recordId})}
+                className="block w-full truncate text-left text-sm font-medium text-stone-800 hover:underline focus-visible:underline">{title}</button> : <div className="truncate text-sm font-medium text-stone-800">{title}</div>}
               <div className="text-xs text-stone-500">{modelName(target.modelKey)}
                 {timeline ? (dateInfo ? ' · ' + dateInfo.date : ' · 未排期') : ''}
                 {!outgoingDirection ? ' · 此记录关联了当前容器' : ''}
@@ -579,12 +584,12 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
             ? left[1].anchorDate.localeCompare(right[1].anchorDate)
             : right[1].anchorDate.localeCompare(left[1].anchorDate)).map(([id, day]) => {
           const days = daysUntil(day.anchorDate, timezone);
-          return <div key={id} className="flex items-center justify-between rounded-2xl bg-emerald-50 p-4">
+          return <button type="button" key={id} disabled={working} onClick={()=>setOpened({modelKey:'day_record',recordId:id})} className="flex w-full items-center justify-between rounded-2xl bg-emerald-50 p-4 text-left hover:bg-emerald-100">
             <div className="min-w-0"><p className="font-medium text-emerald-900">{day.name}</p>
               <p className="text-xs text-emerald-700">目标日期 {day.anchorDate}</p></div>
             <div className="text-right"><p className="text-2xl font-bold tabular-nums text-emerald-800">{Math.abs(days)}</p>
               <p className="text-xs text-emerald-700">{days > 0 ? '天后' : days === 0 ? '今天' : '天前'}</p></div>
-          </div>;
+          </button>;
         })}
         {!outgoing.some(edge => countdowns[edge.target.recordId]?.kind === 'countdown') && !loading
           ? <p className="text-xs text-stone-500">例如旅行出发日、比赛开赛日。添加倒计时后，也会显示在「日子」中。</p> : null}
@@ -703,6 +708,20 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
       </form> : null}
     </div>
   </div>
+  {opened ? <RecordOpener key={spaceId+':'+opened.modelKey+':'+opened.recordId} spaceId={spaceId} timezone={timezone} modelKey={opened.modelKey} recordId={opened.recordId}
+    onClose={()=>setOpened(null)} onDenied={()=>void refreshRelations()} onSaved={(saved)=>{
+      const update=(edges:Relation[])=>edges.map(edge=>{
+        const title=saved.name || saved.summary || saved.title || undefined;
+        return {...edge,
+          ...(edge.source.modelKey===opened.modelKey && edge.source.recordId===opened.recordId ? {sourceRecord:saved,sourceLabel:title} : {}),
+          ...(edge.target.modelKey===opened.modelKey && edge.target.recordId===opened.recordId ? {targetRecord:saved,targetLabel:title} : {})};
+      });
+      setOutgoing(update);setIncoming(update);
+      if(opened.modelKey==='day_record' && typeof saved.name==='string' && typeof saved.anchorDate==='string' && typeof saved.kind==='string') {
+        const day={name:saved.name,anchorDate:saved.anchorDate,kind:saved.kind};
+        setCountdowns(previous=>previous[opened.recordId]?{...previous,[opened.recordId]:day}:previous);
+      }
+    }}/> : null}
   {taskDraft ? <TaskEditor draft={taskDraft} spaceId={spaceId} editing={null}
     members={members.filter(member => member.personId)} canWrite={writable} saving={working}
     onChange={setTaskDraft} onClose={() => { if (!working) setTaskDraft(null); }}

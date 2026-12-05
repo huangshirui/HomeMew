@@ -19,5 +19,5 @@ export function eventLocationDraftValue(name: string, previous?: EventLocation):
   const trimmed = name.trim();
   if (!trimmed) return null;
   if (previous && typeof previous === 'object' && previous.name === trimmed) return previous;
-  return trimmed;
+  return { name: trimmed };
 }

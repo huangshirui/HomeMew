@@ -20,7 +20,7 @@ import { RecordIconField, emptyIconDraft, iconDraftFor, presentationToSave, type
 
 type DayKind = 'elapsed' | 'countdown' | 'cycle';
 type DayStatus = 'active' | 'archived';
-type DayRecord = {
+export type DayRecord = {
   id: string;
   spaceId: string;
   modelKey: 'day_record';
@@ -53,7 +53,7 @@ type DayRecord = {
 };
 
 type DayList = { items: DayRecord[]; nextCursor: string | null };
-type DayDraft = {
+export type DayDraft = {
   name: string;
   description: string;
   kind: DayKind;
@@ -97,7 +97,7 @@ function defaultDraft(today: string): DayDraft {
   return { name: '', description: '', kind: 'elapsed', anchorDate: today, subjectPersonId: '', icon: emptyIconDraft(), attentionDays: '', cycleDays: '' };
 }
 
-function draftFromRecord(record: DayRecord): DayDraft {
+export function draftFromRecord(record: DayRecord): DayDraft {
   return {
     name: record.name,
     description: record.description ?? '',
@@ -137,7 +137,7 @@ function createPayload(draft: DayDraft): Record<string, unknown> {
   };
 }
 
-function updatePayload(record: DayRecord, draft: DayDraft) {
+export function updatePayload(record: DayRecord, draft: DayDraft) {
   const name = draft.name.trim();
   if (!name) throw new Error('请输入名称');
   const common: Record<string, unknown> = {
@@ -414,7 +414,7 @@ function OccurrenceEditor({ value, saving, onChange, onClose, onSave }: {
   );
 }
 
-function DayEditor({ draft, spaceId, editing, members, canWrite, saving, onChange, onClose, onSave, onDelete }: {
+export function DayEditor({ draft, spaceId, editing, members, canWrite, saving, onChange, onClose, onSave, onDelete, error, }: {
   draft: DayDraft;
   spaceId: string;
   editing: DayRecord | null;
@@ -425,6 +425,7 @@ function DayEditor({ draft, spaceId, editing, members, canWrite, saving, onChang
   onClose: () => void;
   onSave: (event: FormEvent) => void;
   onDelete?: () => void;
+  error?: string;
 }) {
   const readOnly = !canWrite || editing?.status === 'archived';
   const set = <K extends keyof DayDraft>(key: K, value: DayDraft[K]) => onChange({ ...draft, [key]: value });
@@ -433,7 +434,7 @@ function DayEditor({ draft, spaceId, editing, members, canWrite, saving, onChang
   return (
     <FormDrawer title={editing ? (readOnly ? '日子详情' : '编辑日子') : '新建日子'} busy={saving} onClose={onClose} onSubmit={onSave} footer={<div className="flex items-center justify-between gap-3">
           <div>{onDelete && canWrite ? <Button variant="ghost" disabled={saving} onClick={onDelete}><Trash2 className="size-4" /> 删除</Button> : null}</div>
-          <div className="flex gap-2"><Button variant="secondary" disabled={saving} onClick={onClose}>{readOnly ? '关闭' : '取消'}</Button>{!readOnly ? <Button type="submit" variant="primary" disabled={saving}>{saving ? '保存中…' : '保存'}</Button> : null}</div>
+          {error ? <p role="alert" className="w-full text-sm text-red-700">{error}</p> : null}<div className="flex gap-2"><Button variant="secondary" disabled={saving} onClick={onClose}>{readOnly ? '关闭' : '取消'}</Button>{!readOnly ? <Button type="submit" variant="primary" disabled={saving}>{saving ? '保存中…' : '保存'}</Button> : null}</div>
         </div>}>
         <div className="grid gap-4">
           <RecordTitleField label="名称" icon={draft.icon} onIconChange={icon => set('icon', icon)} disabled={readOnly || saving} original={editing?.presentation?.icon} spaceId={spaceId} modelKey="day_record" recordId={editing?.id}>
