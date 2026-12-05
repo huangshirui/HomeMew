@@ -33,3 +33,9 @@ On mobile, the global 64px family header duplicates the page heading and crowds 
 - Nested Activity/Goal/Habit detail pages use Back + centered context-specific title; Football and Integration detail headers use an explicit Back affordance. Bottom tabs remain hidden on nested screens, unchanged on main routes.
 - This replaces the provisional clause in this file that placed family identity to the right of the page title and moved all account context into a permanent center gap. No LifeSpace/BFF/API/auth/schema changes; only existing Mini public image routing is reused.
 - Validation: update source-regression tests, Web CI test + typecheck + build, then manual 320/375/390/430px Preview audit of heading position, overflowing controls, missing image assets and family switching before merge/Production.
+
+## 2026-12-05 follow-up: logo-only mobile family trigger / 移动端 Header 仅显示家庭 Logo
+
+- Owner requested a presentation-only change: below `lg`, the shared primary PageHeader family trigger shows only the current family Logo (existing initial fallback when unavailable), with its existing 28px avatar and a 40px square touch target. Hide the visible family name and chevron; retain the accessible full-name label and tooltip.
+- This supersedes only the earlier Logo + name + chevron trigger appearance. The anchored family selection/member panel, selection and dismissal behavior, centered title, back navigation, desktop sidebar, Mini Program and LifeSpace/BFF contracts are unchanged.
+- Validate the source regression and mobile Preview before Production; existing release gates apply.
