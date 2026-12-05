@@ -28,3 +28,10 @@ test('related records open by identity and use existing editors with versioned w
   assert.match(container,/setOutgoing\(update\);setIncoming\(update\)/);
   assert.match(container,/limit: '20'/);
 });
+
+test('countdown cards use the same opener without refreshing unrelated day records',()=>{
+  const container=read('./src/components/container-relations.tsx');
+  assert.match(container,/setOpened\(\{modelKey:'day_record',recordId:id\}\)/);
+  assert.match(container,/\[countdownIds, spaceId\]/);
+  assert.match(container,/setCountdowns\(previous=>previous\[opened.recordId\]/);
+});

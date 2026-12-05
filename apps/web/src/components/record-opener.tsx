@@ -15,7 +15,7 @@ import {isAuthorityError} from '../lib/list-authority';
 const supported=['event','task','day_record','wish','activity','goal','habit','anniversary'] as const;
 export type OpenableModel=typeof supported[number];
 export function isOpenableModel(key:string):key is OpenableModel{return supported.some(model=>model===key);}
-type RecordBase={id:string;version:number;presentation?:{icon?:RecordIcon|null};name?:string;summary?:string;title?:string};
+type RecordBase={id:string;version:number;presentation?:{icon?:RecordIcon|null};name?:string;summary?:string;title?:string;anchorDate?:string;kind?:string};
 type Props={spaceId:string;modelKey:OpenableModel;recordId:string;timezone:string;onClose:()=>void;onSaved:(record:RecordBase)=>void;onDenied:()=>void};
 type EditorProps<R,D>={record:R;draft:D;setDraft:Dispatch<SetStateAction<D|null>>;busy:boolean;error:string;save:(e:FormEvent)=>void;close:()=>void};
 type SessionProps<R extends RecordBase,D extends {icon:RecordIconDraft}>=Props&{

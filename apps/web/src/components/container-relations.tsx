@@ -222,22 +222,23 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
 
   useEffect(()=>{setOpened(null);setOutgoing([]);setIncoming([]);setOutCursor(null);setInCursor(null);setCountdowns({});void refreshRelations();return()=>{relationGeneration.current++;relationBusy.current=false;};},[refreshRelations]);
 
+  const countdownIds = JSON.stringify(outgoing.filter(edge => edge.target.modelKey === 'day_record').slice(0, 12).map(edge=>edge.target.recordId));
   useEffect(() => {
     let cancelled = false;
     // Only fetch a small bounded set of linked Day Records for countdown cards.
-    const dayLinks = outgoing.filter(edge => edge.target.modelKey === 'day_record').slice(0, 12);
+    const dayLinks = JSON.parse(countdownIds) as string[];
     if (!dayLinks.length) { setCountdowns({}); return; }
-    void Promise.all(dayLinks.map(async edge => {
+    void Promise.all(dayLinks.map(async id => {
       try {
-        const day = await apiRequest<Countdown>(`${core(spaceId)}/models/day_record/records/${encodeURIComponent(edge.target.recordId)}`);
-        return { id: edge.target.recordId, day };
+        const day = await apiRequest<Countdown>(`${core(spaceId)}/models/day_record/records/${encodeURIComponent(id)}`);
+        return { id, day };
       } catch { return null; } // The relation is still visible even when a target detail cannot be projected.
     })).then(results => {
       if (!cancelled) setCountdowns(Object.fromEntries(results.filter((item): item is { id: string; day: Countdown } => Boolean(item))
         .map(item => [item.id, item.day])));
     });
     return () => { cancelled = true; };
-  }, [outgoing, spaceId]);
+  }, [countdownIds, spaceId]);
 
   async function moreRelations(direction:'source'|'target'){
     const cursor=direction==='source'?outCursor:inCursor;
@@ -582,12 +583,12 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
             ? left[1].anchorDate.localeCompare(right[1].anchorDate)
             : right[1].anchorDate.localeCompare(left[1].anchorDate)).map(([id, day]) => {
           const days = daysUntil(day.anchorDate, timezone);
-          return <div key={id} className="flex items-center justify-between rounded-2xl bg-emerald-50 p-4">
+          return <button type="button" key={id} disabled={working} onClick={()=>setOpened({modelKey:'day_record',recordId:id})} className="flex w-full items-center justify-between rounded-2xl bg-emerald-50 p-4 text-left hover:bg-emerald-100">
             <div className="min-w-0"><p className="font-medium text-emerald-900">{day.name}</p>
               <p className="text-xs text-emerald-700">目标日期 {day.anchorDate}</p></div>
             <div className="text-right"><p className="text-2xl font-bold tabular-nums text-emerald-800">{Math.abs(days)}</p>
               <p className="text-xs text-emerald-700">{days > 0 ? '天后' : days === 0 ? '今天' : '天前'}</p></div>
-          </div>;
+          </button>;
         })}
         {!outgoing.some(edge => countdowns[edge.target.recordId]?.kind === 'countdown') && !loading
           ? <p className="text-xs text-stone-500">例如旅行出发日、比赛开赛日。添加倒计时后，也会显示在「日子」中。</p> : null}
@@ -715,6 +716,10 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
           ...(edge.target.modelKey===opened.modelKey && edge.target.recordId===opened.recordId ? {targetRecord:saved,targetLabel:title} : {})};
       });
       setOutgoing(update);setIncoming(update);
+      if(opened.modelKey==='day_record' && typeof saved.name==='string' && typeof saved.anchorDate==='string' && typeof saved.kind==='string') {
+        const day={name:saved.name,anchorDate:saved.anchorDate,kind:saved.kind};
+        setCountdowns(previous=>previous[opened.recordId]?{...previous,[opened.recordId]:day}:previous);
+      }
     }}/> : null}
   {taskDraft ? <TaskEditor draft={taskDraft} spaceId={spaceId} editing={null}
     members={members.filter(member => member.personId)} canWrite={writable} saving={working}
