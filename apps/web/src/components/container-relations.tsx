@@ -15,6 +15,7 @@ import { showScrollbarWhileScrolling } from '../components/ui/modal-behavior';
 import { apiRequest } from '../lib/api-client';
 import { householdErrorMessage } from '../lib/user-facing-error';
 import { queryModelRecords } from '../lib/canonical-query';
+import { RecordOpener, type OpenableModel, isOpenableModel } from './record-opener';
 import { RecordLifecycleMenu, type LifecycleAction, type LifecycleStatus } from './record-lifecycle-menu';
 
 type ContainerModel = 'activity' | 'goal' | 'habit';
@@ -169,6 +170,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
   const [tab, setTab] = useState<'overview' | 'events' | 'tasks' | 'more'>('overview');
   const [overviewOrder, setOverviewOrder] = useState<OverviewOrder>('asc');
   const [eventDraft, setEventDraft] = useState<EventDraft | null>(null);
+  const [opened, setOpened] = useState<{modelKey:OpenableModel;recordId:string}|null>(null);
   const [taskDraft, setTaskDraft] = useState<TaskDraft | null>(null);
   const [outgoing, setOutgoing] = useState<Relation[]>([]);
   const relationGeneration=useRef(0),relationBusy=useRef(false);
@@ -218,7 +220,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
     finally{if(g===relationGeneration.current){relationBusy.current=false;setLoading(false);}}
   },[queryRelations]);
 
-  useEffect(()=>{setOutgoing([]);setIncoming([]);setOutCursor(null);setInCursor(null);setCountdowns({});void refreshRelations();return()=>{relationGeneration.current++;relationBusy.current=false;};},[refreshRelations]);
+  useEffect(()=>{setOpened(null);setOutgoing([]);setIncoming([]);setOutCursor(null);setInCursor(null);setCountdowns({});void refreshRelations();return()=>{relationGeneration.current++;relationBusy.current=false;};},[refreshRelations]);
 
   useEffect(() => {
     let cancelled = false;
@@ -520,7 +522,8 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
           <div className="flex items-center gap-2 rounded-xl bg-stone-50 px-3 py-2">
             <Link2 className="size-4 shrink-0 text-stone-400" />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium text-stone-800">{title}</div>
+              {isOpenableModel(target.modelKey) ? <button type="button" disabled={working} onClick={()=>setOpened({modelKey:target.modelKey as OpenableModel,recordId:target.recordId})}
+                className="block w-full truncate text-left text-sm font-medium text-stone-800 hover:underline focus-visible:underline">{title}</button> : <div className="truncate text-sm font-medium text-stone-800">{title}</div>}
               <div className="text-xs text-stone-500">{modelName(target.modelKey)}
                 {timeline ? (dateInfo ? ' · ' + dateInfo.date : ' · 未排期') : ''}
                 {!outgoingDirection ? ' · 此记录关联了当前容器' : ''}
@@ -703,6 +706,16 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
       </form> : null}
     </div>
   </div>
+  {opened ? <RecordOpener key={spaceId+':'+opened.modelKey+':'+opened.recordId} spaceId={spaceId} timezone={timezone} modelKey={opened.modelKey} recordId={opened.recordId}
+    onClose={()=>setOpened(null)} onDenied={()=>void refreshRelations()} onSaved={(saved)=>{
+      const update=(edges:Relation[])=>edges.map(edge=>{
+        const title=saved.name || saved.summary || saved.title || undefined;
+        return {...edge,
+          ...(edge.source.modelKey===opened.modelKey && edge.source.recordId===opened.recordId ? {sourceRecord:saved,sourceLabel:title} : {}),
+          ...(edge.target.modelKey===opened.modelKey && edge.target.recordId===opened.recordId ? {targetRecord:saved,targetLabel:title} : {})};
+      });
+      setOutgoing(update);setIncoming(update);
+    }}/> : null}
   {taskDraft ? <TaskEditor draft={taskDraft} spaceId={spaceId} editing={null}
     members={members.filter(member => member.personId)} canWrite={writable} saving={working}
     onChange={setTaskDraft} onClose={() => { if (!working) setTaskDraft(null); }}

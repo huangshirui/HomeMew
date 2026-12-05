@@ -20,7 +20,7 @@ import { householdErrorMessage } from '../lib/user-facing-error';
 import { queryModelRecords } from '../lib/canonical-query';
 
 type WishStatus = 'open' | 'fulfilled';
-type WishRecord = {
+export type WishRecord = {
   id: string;
   spaceId: string;
   modelKey: 'wish';
@@ -37,7 +37,7 @@ type WishRecord = {
   updatedAt: string;
 };
 
-type WishDraft = { title: string; description: string; desiredDate: string; icon: RecordIconDraft };
+export type WishDraft = { title: string; description: string; desiredDate: string; icon: RecordIconDraft };
 type Tab = 'open' | 'fulfilled';
 
 const inputClass = controlClass;
@@ -46,11 +46,11 @@ function messageOf(cause: unknown, fallback: string) {
   return householdErrorMessage(cause, fallback);
 }
 
-function draftFromWish(wish: WishRecord): WishDraft {
+export function draftFromWish(wish: WishRecord): WishDraft {
   return { title: wish.title, description: wish.description ?? '', desiredDate: wish.desiredDate ?? '', icon: iconDraftFor(wish.presentation?.icon) };
 }
 
-function payload(draft: WishDraft) {
+export function payload(draft: WishDraft) {
   const title = draft.title.trim();
   if (!title) throw new Error('请输入愿望');
   return { title, description: draft.description.trim() || null, desiredDate: draft.desiredDate || null };
@@ -261,7 +261,7 @@ function WishCard({ wish, currentPersonId, canWrite, acting, ownerName, onOpen, 
   );
 }
 
-function WishEditor({ draft, spaceId, editing, currentPersonId, canWrite, saving, onChange, onClose, onSave, onDelete }: {
+export function WishEditor({ draft, spaceId, editing, currentPersonId, canWrite, saving, onChange, onClose, onSave, onDelete, error, }: {
   draft: WishDraft;
   spaceId: string;
   editing: WishRecord | null;
@@ -272,6 +272,7 @@ function WishEditor({ draft, spaceId, editing, currentPersonId, canWrite, saving
   onClose: () => void;
   onSave: (event: FormEvent) => void;
   onDelete?: () => void;
+  error?: string;
 }) {
   const isOwner = !editing || editing.ownerPersonId === currentPersonId;
   const editable = canWrite && isOwner;
@@ -280,7 +281,7 @@ function WishEditor({ draft, spaceId, editing, currentPersonId, canWrite, saving
   return (
     <FormDrawer title={editing ? (editable ? '编辑愿望' : '愿望详情') : '写下愿望'} subtitle={editing?(editing.status==='fulfilled'?'愿望成真':'等待实现'):undefined} busy={saving} onClose={onClose} onSubmit={onSave} footer={<div className="flex items-center justify-between gap-3">
           <div>{onDelete && canWrite && isOwner ? <Button variant="ghost" disabled={saving} onClick={onDelete}><Trash2 className="size-4" /> 删除</Button> : null}</div>
-          <div className="flex gap-2"><Button variant="secondary" disabled={saving} onClick={onClose}>{editable ? '取消' : '关闭'}</Button>{editable ? <Button type="submit" variant="primary" disabled={saving}>{saving ? '保存中…' : '保存'}</Button> : null}</div>
+          {error ? <p role="alert" className="w-full text-sm text-red-700">{error}</p> : null}<div className="flex gap-2"><Button variant="secondary" disabled={saving} onClick={onClose}>{editable ? '取消' : '关闭'}</Button>{editable ? <Button type="submit" variant="primary" disabled={saving}>{saving ? '保存中…' : '保存'}</Button> : null}</div>
         </div>}>
         <div className="grid gap-4">
           <RecordTitleField label="愿望" icon={draft.icon} onIconChange={icon => set('icon', icon)} disabled={!editable || saving} original={editing?.presentation?.icon} spaceId={spaceId} modelKey="wish" recordId={editing?.id}>

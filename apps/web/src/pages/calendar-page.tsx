@@ -28,7 +28,7 @@ type TemporalRange =
   | { kind: 'date'; start: string; endExclusive: string }
   | { kind: 'instant'; start: string; endExclusive: string };
 
-type EventRecord = {
+export type EventRecord = {
   id: string;
   spaceId: string;
   modelKey: 'event';
@@ -183,7 +183,7 @@ export function defaultDraft(timeZone: string, date?: string): EventDraft {
   };
 }
 
-function draftFromEvent(event: EventRecord, viewingTimezone: string): EventDraft {
+export function draftFromEvent(event: EventRecord, viewingTimezone: string): EventDraft {
   if (event.when.kind === 'date') {
     return {
       summary: event.summary,
@@ -950,7 +950,7 @@ export function EventEditor({
   onChange,
   onClose,
   onSave,
-  onDelete,
+  onDelete, error,
 }: {
   draft: EventDraft;
   spaceId: string;
@@ -962,6 +962,7 @@ export function EventEditor({
   onClose: () => void;
   onSave: (event: FormEvent) => void;
   onDelete?: () => void;
+  error?: string;
 }) {
   const readOnly = !canWrite;
   const set = <K extends keyof EventDraft>(key: K, value: EventDraft[K]) => onChange({ ...draft, [key]: value });
@@ -984,7 +985,7 @@ export function EventEditor({
   return (
     <FormDrawer title={editing ? (readOnly ? '日程详情' : '编辑日程') : '新建日程'} subtitle={'按 '+draft.timezone+' 查看和编辑时间'} busy={saving} onClose={onClose} onSubmit={onSave} footer={<div className="flex flex-wrap items-center justify-between gap-3">
           <div>{onDelete && canWrite ? <Button variant="ghost" disabled={saving} onClick={onDelete}><Trash2 className="size-4" /> 删除</Button> : null}</div>
-          <div className="flex gap-2">
+          {error ? <p role="alert" className="w-full text-sm text-red-700">{error}</p> : null}<div className="flex gap-2">
             <Button variant="secondary" disabled={saving} onClick={onClose}>{readOnly ? '关闭' : '取消'}</Button>
             {!readOnly ? <Button type="submit" variant="primary" disabled={saving}>{saving ? '保存中…' : '保存'}</Button> : null}
           </div>
