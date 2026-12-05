@@ -196,6 +196,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
   const [countdownName, setCountdownName] = useState('');
   const [countdownDate, setCountdownDate] = useState('');
   const [countdowns, setCountdowns] = useState<Record<string, Countdown>>({});
+  const [countdownRefresh,setCountdownRefresh]=useState(0);
   const relationsUrl = `${core(spaceId)}/semantic-relations`;
   useModalScrollLock(Boolean(eventDraft));
 
@@ -215,7 +216,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
     try{
       const [from,to]=await Promise.all([queryRelations('source',null),queryRelations('target',null)]);
       if(g!==relationGeneration.current)return;
-      setOutgoing(from.items);setOutCursor(from.nextCursor);setIncoming(to.items);setInCursor(to.nextCursor);
+      setOutgoing(from.items);setOutCursor(from.nextCursor);setIncoming(to.items);setInCursor(to.nextCursor);setCountdownRefresh(v=>v+1);
     }catch(cause){if(g===relationGeneration.current){if(isAuthorityError(cause)){setOutgoing([]);setIncoming([]);setOutCursor(null);setInCursor(null);setCountdowns({});}setError(explain(cause));}}
     finally{if(g===relationGeneration.current){relationBusy.current=false;setLoading(false);}}
   },[queryRelations]);
@@ -238,7 +239,7 @@ export function ContainerRelations({ spaceId, modelKey, record, timezone, writab
         .map(item => [item.id, item.day])));
     });
     return () => { cancelled = true; };
-  }, [countdownIds, spaceId]);
+  }, [countdownIds, spaceId, countdownRefresh]);
 
   async function moreRelations(direction:'source'|'target'){
     const cursor=direction==='source'?outCursor:inCursor;
