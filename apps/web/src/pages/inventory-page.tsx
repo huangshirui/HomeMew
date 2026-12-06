@@ -43,7 +43,12 @@ function profileModel(value: unknown): ProfileModel | null { return typeof value
 const statuses: Record<string,string> = {active:'使用中',inactive:'停用',lost:'遗失',disposed:'已处置',retired:'已退役',paused:'暂停'};
 type LifecycleModel = 'managed_thing' | 'task_plan';
 type LifecycleAction = 'activate' | 'deactivate' | 'mark-lost' | 'recover' | 'dispose' | 'retire' | 'pause' | 'resume';
-// UX projection of ManagedThing v4 / TaskPlan v2; Core remains authoritative.
+// UX projection of ManagedThing / TaskPlan; Core remains authoritative.
+const taskStatuses: Record<string,string> = {pending:'待完成',completed:'已完成',cancelled:'已取消',expired:'已失效'};
+function taskCanAct(task:Row,action:'complete'|'reopen'|'cancel'|'skip-occurrence'){
+  if(action==='reopen')return task.status==='completed'||task.status==='cancelled';
+  return task.status==='pending'&&(action!=='skip-occurrence'||Boolean(task.recurrenceOccurrenceId));
+}
 const lifecycleByStatus: Record<LifecycleModel,Record<string,readonly LifecycleAction[]>> = {
   managed_thing:{active:['deactivate','mark-lost','dispose','retire'],inactive:['activate','mark-lost','dispose','retire'],lost:['recover','retire'],disposed:[],retired:[]},
   task_plan:{active:['pause','retire'],paused:['resume','retire'],retired:[]},
@@ -270,6 +275,11 @@ function InventoryScreen({recordId,visible,externalRevision,onChanged,onOpenDeta
       if(draft.model==='task_plan'){
         if(!data.recurrence)throw new Error('请选择重复方式；单次维护请新增任务。');
         validateRule(data.recurrence as Rule);
+        // Maintenance is outstanding work, not a time-bound reminder. New
+        // plans use the platform defaults; PATCH omits all policy fields.
+        if(draft.row&&(data.recurrence as Rule).mode==='after_completion'&&
+          (Number(draft.row.generateAheadDays??0)!==0||draft.row.expireAfterDays!=null||draft.row.allowAccumulation===true))
+          throw new Error('此计划已有日历周期策略，不能直接改为完成后重复。请先调整原有策略。');
         if(!data.firstDueDate)throw new Error('请设置首次执行日期');
         if(typeof data.endDate==='string'&&typeof data.firstDueDate==='string'&&data.endDate<data.firstDueDate)throw new Error('结束日期不能早于首次执行日期');
       }
@@ -286,7 +296,7 @@ function InventoryScreen({recordId,visible,externalRevision,onChanged,onOpenDeta
     }catch(cause){if(liveRef.current)setFormError(message(cause));}finally{if(liveRef.current)setBusy(false);}
   }
   async function actOnTask(task:Row,action:'complete'|'reopen'|'cancel'|'skip-occurrence'){
-    if(!space||!canEdit||taskBusy||tasksLoading||taskError||draft)return;
+    if(!space||!canEdit||taskBusy||tasksLoading||taskError||draft||!taskCanAct(task,action))return;
     if((action==='cancel'||action==='skip-occurrence')&&!window.confirm(action==='cancel'?'取消这项维护任务？周期任务取消可能停止后续生成。':'跳过本次维护？下一次任务由周期规则决定。'))return;
     setTaskBusy(true);
     try{await apiRequest(path(space,'task',task.id)+'/actions/'+action,{method:'POST',body:JSON.stringify({version:task.version})});if(liveRef.current){refreshRelated();toast('状态已更新');}}
@@ -344,7 +354,7 @@ function InventoryScreen({recordId,visible,externalRevision,onChanged,onOpenDeta
       {plansVisited&&<div role="tabpanel" hidden={tab!=='plans'}>
       <Card className="space-y-3 p-5"><div className="flex justify-between"><h2 className="font-semibold">维护计划</h2>{writable&&<Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>openPlan()}>新增计划</Button>}</div>{plans.map(p=><div key={p.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-3"><div className="min-w-0 flex-1 break-words"><p>{p.name}</p><p className="text-xs text-stone-500">{statuses[p.status??'']} · {value(p,'firstDueDate')||'未设置日期'} · {describeRule((p.recurrence??null) as Rule|null)}</p></div>{writable&&<div className="flex flex-wrap justify-end gap-2"><Button disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>openPlan(p)}>编辑</Button>{lifecycleActions('task_plan',p.status).map(action=><Button key={action} disabled={!canEdit||planLoading||!!planError||!!draft} onClick={()=>void setLifecycle('task_plan',p,action)}>{lifecycleLabels[action]}</Button>)}</div>}</div>)}{planError&&<p role="alert" className="text-sm text-amber-800">{planError} <Button onClick={()=>setPlanRevision(v=>v+1)}>重试</Button></p>}{planLoading&&<p className="text-sm text-stone-500">加载中…</p>}{!planLoading&&!planError&&!plans.length&&<p className="text-sm text-stone-500">暂无维护计划</p>}</Card></div>}
       {tasksVisited&&<div role="tabpanel" hidden={tab!=='tasks'}>
-      <Card className="space-y-2 p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">维护任务</h2>{writable&&<Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>{setFormError('');setDraft(draftFor('task',taskFields,undefined,{subject:{kind:'record',modelKey:'managed_thing',recordId:thing.id},assigneePersonIds:[]}));}}>新增任务</Button>}</div>{taskError?<p role="alert" className="text-sm text-amber-800">{taskError} <Button onClick={()=>setTaskRevision(v=>v+1)}>重试</Button></p>:tasks.map(t=><div key={t.id} className="flex flex-wrap items-center gap-2 border-t border-stone-100 pt-3"><div className="min-w-0 flex-1"><p className={t.status==='completed'?'line-through text-stone-500':''}>{t.name}</p><p className="text-xs text-stone-500">{value(t,'dueDate')||'无截止日期'} · {t.status==='pending'?'待完成':t.status==='completed'?'已完成':'已取消'}{t.recurrenceOccurrenceId?' · 周期生成':''}</p></div>{writable&&<div className="flex flex-wrap justify-end gap-2">{(t.status==='completed'||t.status==='cancelled')?<Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'reopen')}>重新打开</Button>:<><Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'complete')}>完成</Button><Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'cancel')}>取消</Button>{Boolean(t.recurrenceOccurrenceId)&&<Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'skip-occurrence')}>跳过本次</Button>}</>}</div>}</div>)}{tasksLoading&&<p className="text-sm text-stone-500">加载中…</p>}{!tasksLoading&&!taskError&&!tasks.length&&<p className="text-sm text-stone-500">暂无关联任务</p>}<Link to="/tasks" className="text-sm text-emerald-700">查看家庭待办</Link></Card>
+      <Card className="space-y-2 p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">维护任务</h2>{writable&&<Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>{setFormError('');setDraft(draftFor('task',taskFields,undefined,{subject:{kind:'record',modelKey:'managed_thing',recordId:thing.id},assigneePersonIds:[]}));}}>新增任务</Button>}</div>{taskError?<p role="alert" className="text-sm text-amber-800">{taskError} <Button onClick={()=>setTaskRevision(v=>v+1)}>重试</Button></p>:tasks.map(t=><div key={t.id} className="flex flex-wrap items-center gap-2 border-t border-stone-100 pt-3"><div className="min-w-0 flex-1"><p className={t.status==='completed'?'line-through text-stone-500':''}>{t.name}</p><p className="text-xs text-stone-500">{value(t,'dueDate')||'无截止日期'} · {taskStatuses[t.status??'']??'未知状态'}{t.recurrenceOccurrenceId?' · 周期生成':''}{t.expiresOn?' · 最后有效日期 '+t.expiresOn:''}</p></div>{writable&&(taskCanAct(t,'complete')||taskCanAct(t,'reopen'))&&<div className="flex flex-wrap justify-end gap-2">{taskCanAct(t,'reopen')?<Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'reopen')}>重新打开</Button>:<><Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'complete')}>完成</Button><Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'cancel')}>取消</Button>{Boolean(t.recurrenceOccurrenceId)&&<Button disabled={!canEdit||tasksLoading||!!taskError||!!draft} onClick={()=>void actOnTask(t,'skip-occurrence')}>跳过本次</Button>}</>}</div>}</div>)}{tasksLoading&&<p className="text-sm text-stone-500">加载中…</p>}{!tasksLoading&&!taskError&&!tasks.length&&<p className="text-sm text-stone-500">暂无关联任务</p>}<Link to="/tasks" className="text-sm text-emerald-700">查看家庭待办</Link></Card>
       </div>}
     </>}
 
