@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assertLifeSpaceStatus, LIFESPACE_RELEASE_BASELINE } from './lifespace-release-baseline.mjs';
+import { assertLifeSpaceStatus, assertTaskCancelReleaseBaseline, LIFESPACE_RELEASE_BASELINE } from './lifespace-release-baseline.mjs';
 
 function payload(service, environment, contractVersion, schemaVersion) {
   return { data: { status: 'ok', service, environment, contractVersion, schemaVersion } };
@@ -127,5 +127,19 @@ test('reviewed Core 0.62 requires schema 94 and preserves explicit version/envir
     }
     assert.throws(() => assertLifeSpaceStatus(payload('core', other, '0.62.0', 94), 'core', environment), /environment/);
     assert.throws(() => assertLifeSpaceStatus(payload('core', environment, '0.63.0', 95), 'core', environment), /contract mismatch/);
+  }
+});
+
+
+test('Task cancel release requires Core 0.62/schema 95 before Preview or production', () => {
+  for (const environment of ['staging', 'production']) {
+    for (const schema of [95, '95', 96]) {
+      const core = assertLifeSpaceStatus(payload('core', environment, '0.62.0', schema), 'core', environment);
+      assert.doesNotThrow(() => assertTaskCancelReleaseBaseline(core));
+    }
+    for (const [version, schema] of [['0.62.0', 94], ['0.61.0', 92]]) {
+      const core = assertLifeSpaceStatus(payload('core', environment, version, schema), 'core', environment);
+      assert.throws(() => assertTaskCancelReleaseBaseline(core), /Task cancel requires/);
+    }
   }
 });
