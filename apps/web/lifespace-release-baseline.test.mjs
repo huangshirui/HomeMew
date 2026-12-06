@@ -6,8 +6,8 @@ function payload(service, environment, contractVersion, schemaVersion) {
   return { data: { status: 'ok', service, environment, contractVersion, schemaVersion } };
 }
 
-test('release pins reviewed Identity 0.19 and Core 0.54/0.55/0.61 schemas', () => {
-  assert.equal(LIFESPACE_RELEASE_BASELINE.core.contractVersion, '0.61.0');
+test('release pins reviewed Identity 0.19 and Core 0.54/0.55/0.61/0.62 schemas', () => {
+  assert.equal(LIFESPACE_RELEASE_BASELINE.core.contractVersion, '0.62.0');
   assert.equal(LIFESPACE_RELEASE_BASELINE.identity.contractVersion, '0.19.0');
   for (const environment of ['staging', 'production']) {
     for (const schema of [79, '79']) {
@@ -108,10 +108,24 @@ test('reviewed Core 0.61 accepts schema 89+ in both environments, rejects unknow
     for (const schema of [82, 87, 88]) {
       assert.throws(() => assertLifeSpaceStatus(payload('core', environment, '0.61.0', schema), 'core', environment), /schema is behind/);
     }
-    for (const version of ['0.56.0', '0.57.0', '0.58.0', '0.59.0', '0.60.0', '0.62.0']) {
+    for (const version of ['0.56.0', '0.57.0', '0.58.0', '0.59.0', '0.60.0', '0.63.0']) {
       assert.throws(() => assertLifeSpaceStatus(payload('core', environment, version, 92), 'core', environment), /contract mismatch/);
     }
     const other = environment === 'staging' ? 'production' : 'staging';
     assert.throws(() => assertLifeSpaceStatus(payload('core', other, '0.61.0', 92), 'core', environment), /environment/);
+  }
+});
+
+test('reviewed Core 0.62 requires schema 94 and preserves explicit version/environment checks', () => {
+  for (const environment of ['staging', 'production']) {
+    const other = environment === 'staging' ? 'production' : 'staging';
+    for (const schema of [94, '94', 95]) {
+      assert.equal(assertLifeSpaceStatus(payload('core', environment, '0.62.0', schema), 'core', environment).schemaVersion, schema);
+    }
+    for (const schema of [89, 92, 93]) {
+      assert.throws(() => assertLifeSpaceStatus(payload('core', environment, '0.62.0', schema), 'core', environment), /schema is behind/);
+    }
+    assert.throws(() => assertLifeSpaceStatus(payload('core', other, '0.62.0', 94), 'core', environment), /environment/);
+    assert.throws(() => assertLifeSpaceStatus(payload('core', environment, '0.63.0', 95), 'core', environment), /contract mismatch/);
   }
 });
