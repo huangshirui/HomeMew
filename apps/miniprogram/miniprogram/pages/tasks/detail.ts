@@ -17,7 +17,7 @@ import {
   formatDate,
   timeAgo,
 } from '../../utils/index';
-import { Task } from '../../types/index';
+import { Task, TaskStatus } from '../../types/index';
 import { markDirty } from '../../stores/dirty';
 import { ensureRuntimeReady } from '../../services/runtime-bootstrap';
 import { AutoRefreshGate } from '../../services/refresh-policy';
@@ -35,7 +35,8 @@ Page({
     description: '',
     dueDate: '' as string | null,
     dueText: '无',
-    status: '' as 'pending' | 'completed' | 'cancelled',
+    status: '' as TaskStatus | '',
+    expiryText: '',
     statusText: '',
     assigneeNames: '',
     createdByText: '',
@@ -106,6 +107,9 @@ Page({
       case 'cancelled':
         statusText = '已取消';
         break;
+      case 'expired':
+        statusText = '已失效';
+        break;
     }
 
     this.setData({
@@ -116,6 +120,7 @@ Page({
       description: task.description || '',
       dueDate: task.dueDate,
       dueText: task.dueDate ? formatDate(task.dueDate, 'date') : '无',
+      expiryText: task.expiresOn ? formatDate(task.expiresOn, 'date') : '',
       status: task.status,
       statusText,
       assigneeNames: assignees.length ? assignees.map(a => a.displayName).join('、') : '未指定（家庭公共待办）',
@@ -152,7 +157,7 @@ Page({
 
   async onToggleStatus(): Promise<void> {
     const task = this.data.task;
-    if (!task || this.data.toggling) return;
+    if (!task || this.data.toggling || (task.status !== 'pending' && task.status !== 'completed')) return;
 
     const action = task.status === 'pending' ? 'complete' : 'reopen';
     const confirmText = task.status === 'pending'

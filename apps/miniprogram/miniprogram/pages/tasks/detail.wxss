@@ -67,7 +67,8 @@
   background-color: #eaf7ec;
 }
 
-.status-tag.status-cancelled {
+.status-tag.status-cancelled,
+.status-tag.status-expired {
   background-color: var(--color-bg);
 }
 
@@ -84,7 +85,8 @@
   color: var(--color-text-secondary);
 }
 
-.status-cancelled .status-text {
+.status-cancelled .status-text,
+.status-expired .status-text {
   color: var(--color-text-hint);
 }
 

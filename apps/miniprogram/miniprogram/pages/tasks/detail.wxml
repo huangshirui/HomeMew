@@ -33,6 +33,11 @@
       <text class="section-value">{{dueText}}</text>
     </view>
 
+    <view wx:if="{{expiryText}}" class="card section">
+      <text class="section-label">最后有效日期</text>
+      <text class="section-value">{{expiryText}}</text>
+    </view>
+
     <!-- 备注 -->
     <block wx:if="{{description}}">
       <view class="card section">
@@ -84,9 +89,9 @@
 
     <!-- 操作按钮 -->
     <view class="actions">
-      <!-- 完成/恢复 按钮（非取消状态可操作） -->
+      <!-- 完成/恢复按钮仅适用于待完成和已完成 -->
       <button
-        wx:if="{{status !== 'cancelled'}}"
+        wx:if="{{status === 'pending' || status === 'completed'}}"
         class="btn-primary flex-1"
         disabled="{{toggling}}"
         bindtap="onToggleStatus"

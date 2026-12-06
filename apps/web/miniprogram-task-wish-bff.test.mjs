@@ -118,6 +118,17 @@ test('Task list lowers product search/filter/sort/page exactly and maps Person D
   });
 });
 
+test('Task detail preserves platform expiry without marking it complete', async () => {
+  const response = await handleMiniProgramTaskWishBff(request('/api/v1/miniprogram/families/spc_home/tasks/rec_task'),
+    env(async incoming => new URL(incoming.url).pathname.endsWith('/members')
+      ? ok(MEMBERS) : ok(task({ status: 'expired', expiresOn: '2026-12-06' }))));
+  assert.equal(response.status, 200);
+  const data = (await response.json()).data;
+  assert.equal(data.status, 'expired');
+  assert.equal(data.expiresOn, '2026-12-06');
+  assert.equal(data.completedAt, null);
+});
+
 test('Task assignee me is resolved from the authoritative Core principal', async () => {
   const calls = [];
   const response = await handleMiniProgramTaskWishBff(request(

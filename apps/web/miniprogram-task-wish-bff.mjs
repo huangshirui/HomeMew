@@ -227,6 +227,7 @@ function taskDto(request, raw, list) {
     name: raw.name,
     description: raw.description ?? null,
     dueDate: raw.dueDate ?? null,
+    ...(typeof raw.expiresOn === 'string' ? { expiresOn: raw.expiresOn } : {}),
     status: raw.status,
     assignees: (raw.assigneePersonIds ?? []).map(id => personRef(request, id, list)).filter(Boolean),
     completedAt: raw.completedAt ?? null,
