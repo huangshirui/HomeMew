@@ -234,7 +234,7 @@ export function TasksPage() {
   }
 
   async function runAction(task: TaskRecord, action: 'complete' | 'reopen') {
-    if (!currentFamily || !canWrite) return;
+    if (!currentFamily || !canWrite || (action === 'complete' ? task.status !== 'pending' : task.status !== 'completed')) return;
     setActingId(task.id);
     setError(null);
     try {
@@ -427,7 +427,7 @@ function TaskRow({
     <div className="flex items-start gap-3 px-4 py-4 sm:px-5">
       <button
         type="button"
-        disabled={!canWrite || acting}
+        disabled={!canWrite || acting || (task.status !== 'pending' && task.status !== 'completed')}
         aria-label={task.status === 'completed' ? `重新打开 ${task.name}` : `完成 ${task.name}`}
         onClick={onAction}
         className={`mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border transition ${task.status === 'completed' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-stone-300 bg-white text-transparent hover:border-emerald-500 hover:text-emerald-500'} disabled:opacity-60`}
