@@ -269,3 +269,14 @@ test('Content reorder paints immediately, debounces final order and reconciles o
   assert.match(content,/generation.current\+\+;orderDebouncer.current.cancel\(\);markContentPending/);
   assert.doesNotMatch(content,/orderQueue/);
 });
+
+test('maintenance Task expiry is a distinct terminal state and calendar policies survive edit',()=>{
+  assert.match(page,/expired:'已失效'/);
+  assert.match(page,/taskStatuses\[t.status\?\?''\]\?\?'未知状态'/);
+  assert.match(page,/taskCanAct\(t,'complete'\)\|\|taskCanAct\(t,'reopen'\)/);
+  assert.match(page,/\|\|!taskCanAct\(task,action\)\)return/);
+  assert.match(page,/return task.status==='pending'&&\(action!=='skip-occurrence'/);
+  assert.match(page,/最后有效日期/);
+  assert.match(page,/draft.row.expireAfterDays!=null/);
+  assert.doesNotMatch(page,/update\('(generateAheadDays|expireAfterDays|allowAccumulation)'/);
+});
