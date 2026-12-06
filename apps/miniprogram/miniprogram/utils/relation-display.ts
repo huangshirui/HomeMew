@@ -47,7 +47,7 @@ const dateOnly=(value:unknown):value is string=>typeof value==='string'&&/^\d{4}
   Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 const STATUS:Record<string,Record<string,string>>={
   activity:{planned:'未开始',active:'进行中',completed:'已完成',cancelled:'已取消'},
-  task:{pending:'进行中',completed:'已完成',cancelled:'已取消'},
+  task:{pending:'进行中',completed:'已完成',cancelled:'已取消',expired:'已失效'},
   event:{cancelled:'已取消'},day_record:{archived:'已归档'},
   goal:{active:'进行中',paused:'已暂停',achieved:'已达成',abandoned:'已放弃'},
   habit:{active:'进行中',paused:'已暂停',ended:'已结束'},wish:{open:'未实现',fulfilled:'已实现'},

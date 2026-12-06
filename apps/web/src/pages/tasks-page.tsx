@@ -29,7 +29,8 @@ export type TaskRecord = {
   name: string;
   description: string | null;
   dueDate: string | null;
-  status: 'pending' | 'completed' | 'cancelled';
+  status: 'pending' | 'completed' | 'cancelled' | 'expired';
+  expiresOn?: string | null;
   assigneePersonIds: string[];
   completedAt: string | null;
   completedByType: 'user' | 'service' | 'device' | null;
@@ -83,6 +84,7 @@ export function taskPayload(draft: TaskDraft) {
 }
 
 function dueLabel(task: TaskRecord, today: string) {
+  if (task.status === 'expired') return { text: '已失效', tone: 'muted' as const };
   if (!task.dueDate) return { text: '无截止日期', tone: 'muted' as const };
   if (task.status === 'pending' && task.dueDate < today) return { text: `已逾期 · ${task.dueDate}`, tone: 'danger' as const };
   if (task.dueDate === today) return { text: '今天截止', tone: 'today' as const };
@@ -487,6 +489,7 @@ export function TaskEditor({
           </div>
         </div>}>
         <div className="grid gap-4">
+          {editing?.status === 'expired' ? <p className="text-sm font-medium text-stone-600">已失效{editing.expiresOn ? ` · 最后有效日期 ${editing.expiresOn}` : ''}</p> : null}
           <RecordTitleField label="待办名称" icon={draft.icon} onIconChange={icon => set('icon', icon)} disabled={readOnly || saving} original={editing?.presentation?.icon} spaceId={spaceId} modelKey="task" recordId={editing?.id}>
             <input className={inputClass} disabled={readOnly} maxLength={100} value={draft.name} onChange={(event) => set('name', event.target.value)} autoFocus={!editing} />
           </RecordTitleField>

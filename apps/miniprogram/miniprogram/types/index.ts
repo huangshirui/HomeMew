@@ -327,7 +327,7 @@ export type UpdateEventRequest = UpdateTimedEventRequest | UpdateAllDayEventRequ
 
 // ==================== 待办相关 ====================
 
-export type TaskStatus = 'pending' | 'completed' | 'cancelled';
+export type TaskStatus = 'pending' | 'completed' | 'cancelled' | 'expired';
 
 export interface Task {
   presentation?: { icon: RecordIcon | null };
@@ -336,6 +336,7 @@ export interface Task {
   name: string;
   description: string | null;
   dueDate: string | null;
+  expiresOn?: string;
   status: TaskStatus;
   assignees: PersonRef[];
   completedAt: string | null;
