@@ -54,3 +54,9 @@ test('switching family and changing filters reject late task responses', () => {
   assert.match(source, /setDueFilter\('all'\)/u);
   assert.match(source, /query \|\| assigneeFilter \|\| dueFilter !== 'all'/u);
 });
+
+test('terminal expired or cancelled tasks cannot invoke the ordinary complete/reopen control',()=>{
+  assert.match(source,/action === 'complete' \? task.status !== 'pending' : task.status !== 'completed'/);
+  assert.match(source,/disabled=\{!canWrite \|\| acting \|\| \(task.status !== 'pending' && task.status !== 'completed'\)\}/);
+  assert.match(source,/if \(task.status === 'expired'\) return \{ text: '已失效'/);
+});
