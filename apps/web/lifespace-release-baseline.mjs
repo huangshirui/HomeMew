@@ -87,6 +87,14 @@ async function fetchStatus(baseUrl, service, environment) {
   throw lastError instanceof Error ? lastError : new Error(`${service} status verification failed`);
 }
 
+// This Web release depends on the Task v13 cancel semantics (LifeSpace #702).
+// Older contracts remain documented for status compatibility, but cannot host this release.
+export function assertTaskCancelReleaseBaseline(core) {
+  if (core.contractVersion !== '0.62.0' || Number(core.schemaVersion) < 95) {
+    throw new Error('HomeMew Task cancel requires reviewed Core 0.62.0/schema 95+ and Task v13; deploy and verify LifeSpace first');
+  }
+}
+
 export async function verifyLifeSpaceReleaseBaseline({ environment, identityBaseUrl, coreBaseUrl }) {
   if (environment !== 'staging' && environment !== 'production') {
     throw new Error('environment must be staging or production');
@@ -95,6 +103,7 @@ export async function verifyLifeSpaceReleaseBaseline({ environment, identityBase
     fetchStatus(identityBaseUrl, 'identity', environment),
     fetchStatus(coreBaseUrl, 'core', environment),
   ]);
+  assertTaskCancelReleaseBaseline(core);
   return { identity, core };
 }
 
