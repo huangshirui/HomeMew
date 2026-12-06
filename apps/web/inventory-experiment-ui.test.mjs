@@ -72,7 +72,8 @@ test('inventory lifecycle uses versioned Actions, never direct status PATCH',()=
   assert.match(page,/path\(space,model,row\.id\)\+'\/actions\/'\+action,\{method:'POST',body:JSON\.stringify\(\{version:row\.version\}\)\}/);
   assert.match(page,/!lifecycleActions\(model,row\.status\)\.includes\(action\)/);
   assert.match(page,/setThing\(saved\);onChanged\(\)/);
-  assert.match(page,/actOnTask\(t,'skip-occurrence'\)/);
+  assert.doesNotMatch(page,/skip-occurrence|跳过本次/);
+  assert.match(page,/仅取消本次任务；如不希望继续生成，请先暂停或终止对应维护计划/);
   assert.match(page,/actOnTask\(t,'cancel'\)/);
   assert.match(read('./src/lib/inventory-list-query.mjs'),/predicate\('typeRef','contains',typeRef\)/);
   assert.doesNotMatch(page,/method:'DELETE'/);
@@ -275,7 +276,7 @@ test('maintenance Task expiry is a distinct terminal state and calendar policies
   assert.match(page,/taskStatuses\[t.status\?\?''\]\?\?'未知状态'/);
   assert.match(page,/taskCanAct\(t,'complete'\)\|\|taskCanAct\(t,'reopen'\)/);
   assert.match(page,/\|\|!taskCanAct\(task,action\)\)return/);
-  assert.match(page,/return task.status==='pending'&&\(action!=='skip-occurrence'/);
+  assert.match(page,/return task.status==='pending';/);
   assert.match(page,/最后有效日期/);
   assert.match(page,/draft.row.expireAfterDays!=null/);
   assert.doesNotMatch(page,/update\('(generateAheadDays|expireAfterDays|allowAccumulation)'/);
